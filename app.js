@@ -1,0 +1,2215 @@
+(() => {
+  "use strict";
+
+  // ==================== CONSTANTS & METADATA ====================
+  const ELEM_ORDER = ["F", "I", "L", "S", "H", "P", "D"];
+  const ELEM_META = {
+    F: { name: "火", icon: "🔥" },
+    I: { name: "冰", icon: "❄️" },
+    L: { name: "电", icon: "⚡" },
+    S: { name: "毒", icon: "☠️" },
+    H: { name: "圣", icon: "✨" },
+    P: { name: "物理", icon: "⚔️" },
+    D: { name: "暗", icon: "🌑" },
+  };
+
+  const CAT_LABELS = {
+    normal: { text: "常规野外", cls: "b-cat-normal" },
+    hidden: { text: "隐藏/迷你地城", cls: "b-cat-hidden" },
+    custom: { text: "✨ 私服特色", cls: "b-cat-custom" },
+    boss: { text: "👑 BOSS图", cls: "b-cat-boss" },
+    event: { text: "副本/活动", cls: "b-cat-event" },
+  };
+
+  const MOB_SKILL_META = {
+    100: { name: "物攻提升", danger: false },
+    101: { name: "魔攻提升", danger: false },
+    102: { name: "物防提升", danger: false },
+    103: { name: "魔防提升", danger: false },
+    105: { name: "吸血", danger: false },
+    110: { name: "群体物攻↑", danger: false },
+    111: { name: "群体魔攻↑", danger: false },
+    112: { name: "群体物防↑", danger: false },
+    113: { name: "群体魔防↑", danger: false },
+    114: { name: "群体回血", danger: false },
+    115: { name: "加速", danger: false },
+    120: { name: "封印技能", danger: true, icon: "🤐" },
+    121: { name: "致盲(黑暗)", danger: false },
+    122: { name: "虚弱(禁跳)", danger: false },
+    123: { name: "眩晕", danger: true, icon: "💫" },
+    124: { name: "诅咒(经验减半)", danger: false },
+    125: { name: "中毒", danger: false },
+    126: { name: "减速", danger: false },
+    127: { name: "消除增益", danger: true, icon: "🚫" },
+    128: { name: "诱惑", danger: true, icon: "😵" },
+    129: { name: "驱逐/传送", danger: true, icon: "🌀" },
+    131: { name: "毒雾区域", danger: false },
+    132: { name: "混乱反向", danger: true, icon: "🔀" },
+    133: { name: "不死化(加血扣血)", danger: true, icon: "💀" },
+    140: { name: "物理免疫", danger: true, icon: "🛡️" },
+    141: { name: "魔法免疫", danger: true, icon: "🔮" },
+    142: { name: "物伤护盾", danger: false },
+    143: { name: "物理反伤", danger: true, icon: "💥" },
+    144: { name: "魔法反伤", danger: true, icon: "💥" },
+    145: { name: "全伤反射", danger: true, icon: "💥" },
+    170: { name: "瞬移", danger: false },
+    200: { name: "召唤小怪", danger: false },
+  };
+
+  const SPAWN_PALETTE = [
+    "#ef4444", "#38bdf8", "#f59e0b", "#22c55e", "#c084fc",
+    "#fb7185", "#14b8a6", "#fb923c", "#a3e635", "#e879f9",
+  ];
+
+  const JOB_PRESETS = {
+    il: { name: "冰雷法师", weak: ["I", "L"], undead: false, isPhys: false },
+    fp: { name: "火毒法师", weak: ["F", "S"], undead: false, isPhys: false },
+    bishop: { name: "主教 / 祭司", weak: ["H"], undead: true, isPhys: false },
+    paladin: { name: "圣骑士", weak: ["F", "I", "L", "H"], undead: false, isPhys: true },
+    phys: { name: "物理职业", weak: [], undead: false, isPhys: true },
+  };
+
+  // ==================== GLOBAL STATE ====================
+  let DATA = null;
+  const mobById = new Map();
+  const mapById = new Map();
+  const chunkCache = new Map();
+  const imageCache = new Map();
+  let mobBookData = null;
+  let mobBookPromise = null;
+
+  const state = {
+    tab: "maps",
+    searchMode: "map", // "map" | "mob"
+    selectedMobId: null,
+    q: "",
+    // Maps filter
+    mapCat: "recommended",
+    mapWeak: "",
+    mapRegion: "",
+    mapLevel: "",
+    mapSort: "default",
+    mapAvoidResist: false,
+    mapLimit: 36,
+    // Mobs filter
+    mobWeak: "",
+    mobTrait: "",
+    mobLevel: "",
+    mobSort: "lv_asc",
+    mobOnlyField: true,
+    mobLimit: 48,
+    // Boss filter
+    bossWeak: "",
+    // Finder state
+    finderJob: "il",
+    finderLevel: 70,
+    finderRange: 15,
+    finderAvoidResist: true,
+    finderIncludeCustom: true,
+    finderNoImmSkill: false,
+  };
+
+  let activeMapViewer = null;
+
+  // ==================== UTILITIES ====================
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtNum(n) {
+    const v = Number(n || 0);
+    if (v >= 100000000) return (v / 100000000).toFixed(2).replace(/\.?0+$/, "") + "亿";
+    if (v >= 10000) return (v / 10000).toFixed(1).replace(/\.0$/, "") + "万";
+    return v.toLocaleString("zh-CN");
+  }
+
+  function parseElemAttr(ea) {
+    const map = {};
+    const weak = [];
+    const res = [];
+    const imm = [];
+    if (ea) {
+      const matches = String(ea).match(/[A-Za-z]\d/g) || [];
+      for (const p of matches) {
+        const el = p[0].toUpperCase();
+        const lv = Number(p[1]);
+        map[el] = lv;
+        if (lv === 3 && !weak.includes(el)) weak.push(el);
+        else if (lv === 2 && !res.includes(el)) res.push(el);
+        else if (lv === 1 && !imm.includes(el)) imm.push(el);
+      }
+    }
+    return { map, weak, res, imm };
+  }
+
+  function parseLevelRange(val) {
+    if (!val) return null;
+    const parts = val.split("-").map(Number);
+    return parts.length === 2 ? [parts[0], parts[1]] : null;
+  }
+
+  function renderSpriteHtml(mob, boxClass = "sm") {
+    const boxSize = boxClass === "lg" ? 80 : boxClass === "md" ? 56 : boxClass === "xs" ? 20 : 32;
+    if (!mob || !mob.sp || !DATA || !DATA.mob_atlases) {
+      return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
+    }
+    const [aIdx, sx, sy, sw, sh] = mob.sp;
+    const atlas = DATA.mob_atlases[aIdx];
+    if (!atlas) {
+      return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
+    }
+    const [url, aw, ah] = Array.isArray(atlas) ? atlas : [atlas, 1024, 1024];
+    const scale = Math.min(boxSize / sw, boxSize / sh, boxClass === "lg" ? 1.5 : 1.0);
+    const dw = Math.max(1, Math.round(sw * scale));
+    const dh = Math.max(1, Math.round(sh * scale));
+    const bgW = (aw * scale).toFixed(2);
+    const bgH = (ah * scale).toFixed(2);
+    const bgX = (-sx * scale).toFixed(2);
+    const bgY = (-sy * scale).toFixed(2);
+    return `<span class="spr-box ${boxClass}"><span class="spr-img" style="width:${dw}px;height:${dh}px;background-image:url('${esc(url)}');background-size:${bgW}px ${bgH}px;background-position:${bgX}px ${bgY}px"></span></span>`;
+  }
+
+  function renderElemBadges(mob, { showRes = true, showImm = true, showTraits = true, compact = false } = {}) {
+    if (!mob) return "";
+    const out = [];
+    const el = mob._el;
+    for (const c of el.weak) {
+      const m = ELEM_META[c];
+      out.push(`<span class="badge b-weak-${c}">${compact ? "" : m.icon + " "}弱${m.name}</span>`);
+    }
+    if (showTraits && mob.u) {
+      out.push(`<span class="badge b-undead">✝ 不死</span>`);
+    }
+    if (showRes) {
+      for (const c of el.res) {
+        out.push(`<span class="badge b-res">抗${ELEM_META[c].name}</span>`);
+      }
+    }
+    if (showImm) {
+      for (const c of el.imm) {
+        out.push(`<span class="badge b-imm">免${ELEM_META[c].name}</span>`);
+      }
+    }
+    if (showTraits) {
+      if (mob.b) out.push(`<span class="badge b-boss">👑 BOSS</span>`);
+      if (mob._hasPhyImm) out.push(`<span class="badge b-danger">🛡️ 物免技</span>`);
+      if (mob._hasMagImm) out.push(`<span class="badge b-danger">🔮 魔免技</span>`);
+      if (mob._hasReflect) out.push(`<span class="badge b-danger">💥 反伤</span>`);
+      if (mob.inv) out.push(`<span class="badge b-imm">无敌</span>`);
+      if (mob.ona) out.push(`<span class="badge b-danger">仅普攻</span>`);
+      if (mob.fd) out.push(`<span class="badge b-danger">固伤${mob.fd}</span>`);
+    }
+    return out.join("");
+  }
+
+  function formatMobTime(mt) {
+    if (mt == null || mt === 0) return "常规周期刷新";
+    if (mt < 0) return "不自动重生(一次性/召唤)";
+    if (mt >= 3600) {
+      const h = (mt / 3600).toFixed(1).replace(/\.0$/, "");
+      return `定时刷新 (每 ${h} 小时)`;
+    }
+    if (mt >= 60) {
+      const m = (mt / 60).toFixed(1).replace(/\.0$/, "");
+      return `定时刷新 (每 ${m} 分钟)`;
+    }
+    return `定时刷新 (每 ${mt} 秒)`;
+  }
+
+  function loadImageCached(url) {
+    if (imageCache.has(url)) return imageCache.get(url);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    imageCache.set(url, p);
+    return p;
+  }
+
+  async function loadMapDetail(mapObj) {
+    const ck = mapObj.ck;
+    if (!chunkCache.has(ck)) {
+      const fname = `data/map_chunks/c_${String(ck).padStart(2, "0")}.json`;
+      const p = fetch(fname)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .catch((err) => {
+          chunkCache.delete(ck);
+          throw err;
+        });
+      chunkCache.set(ck, p);
+    }
+    const chunk = await chunkCache.get(ck);
+    return chunk[String(mapObj.id)] || null;
+  }
+
+  async function loadMobBook() {
+    if (mobBookData) return mobBookData;
+    if (!mobBookPromise) {
+      mobBookPromise = fetch("data/mob_book.json")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}))
+        .then((d) => {
+          mobBookData = d || {};
+          return mobBookData;
+        });
+    }
+    return mobBookPromise;
+  }
+
+  // ==================== DATA PREPROCESSING ====================
+  function prepareData(raw) {
+    DATA = raw;
+    mobById.clear();
+    mapById.clear();
+
+    for (const m of raw.mobs) {
+      m._el = parseElemAttr(m.ea);
+      const skIds = new Set((m.sk || []).map((x) => x[0]));
+      m._skIds = skIds;
+      m._hasPhyImm = skIds.has(140);
+      m._hasMagImm = skIds.has(141);
+      m._hasReflect = skIds.has(143) || skIds.has(144) || skIds.has(145);
+      m._ratio = m.hp > 0 ? m.exp / m.hp : 0;
+      m._search = `${m.n} ${m.id}`.toLowerCase();
+      mobById.set(m.id, m);
+    }
+
+    const regionCounts = {};
+    for (const mp of raw.maps) {
+      mp._regLabel = (raw.regions && raw.regions[mp.reg]) || mp.reg;
+      mp._fullTitle = mp.sn ? `${mp.sn} - ${mp.mn}` : mp.mn;
+      const mobNames = [];
+      const weakSet = new Set();
+      const resOrImmSet = new Set();
+      let hasUndead = false;
+      let weightedExp = 0;
+      let totalCnt = 0;
+
+      for (const [mid, cnt] of mp.mobs) {
+        const mb = mobById.get(mid);
+        if (!mb) continue;
+        mobNames.push(mb.n);
+        if (mb.u) hasUndead = true;
+        for (const w of mb._el.weak) weakSet.add(w);
+        for (const r of mb._el.res) resOrImmSet.add(r);
+        for (const im of mb._el.imm) resOrImmSet.add(im);
+        weightedExp += (mb.exp || 0) * cnt;
+        totalCnt += cnt;
+      }
+
+      mp._weakSet = weakSet;
+      mp._resOrImmSet = resOrImmSet;
+      mp._hasUndead = hasUndead;
+      mp._avgExp = totalCnt > 0 ? Math.round(weightedExp / totalCnt) : 0;
+      mp._totalExp = Math.round(weightedExp * (mp.mr || 1));
+      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel} ${mp.id}`.toLowerCase();
+      mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""} ${mid}`).join(" ").toLowerCase();
+      mp._search = `${mp._mapSearch} ${mp._mobSearch}`;
+      mapById.set(mp.id, mp);
+
+      if (mp.cat !== "event") {
+        regionCounts[mp.reg] = (regionCounts[mp.reg] || 0) + 1;
+      }
+    }
+
+    // Populate Hero Header
+    const st = raw.meta.stats;
+    $("#serverTag").textContent = raw.meta.server_name || "MapleSchool";
+    $("#heroSub").textContent = `客户端解包图鉴 · ${raw.meta.source_dir_name || "Data"} · 全量怪物立绘与地图刷怪点位`;
+    $("#heroMeta").textContent = `数据导出：${raw.meta.generated_at}`;
+    $("#heroBadges").innerHTML = [
+      `<span class="hbadge">🗺️ 推荐刷怪图 <strong>${st.normal_maps + st.hidden_maps + st.custom_maps}</strong></span>`,
+      `<span class="hbadge">✨ 私服特色图 <strong>${st.custom_maps}</strong></span>`,
+      `<span class="hbadge">📍 刷怪点位 <strong>${st.total_spawns.toLocaleString("zh-CN")}</strong></span>`,
+      `<span class="hbadge">👾 怪物图鉴 <strong>${st.total_mobs.toLocaleString("zh-CN")}</strong></span>`,
+      `<span class="hbadge">⚡ 含属性弱点/抗免 <strong>${st.mobs_with_elem}</strong></span>`,
+    ].join("");
+
+    // Populate Region dropdown
+    const regSel = $("#mapRegionSelect");
+    const sortedRegs = Object.entries(raw.regions || {}).sort((a, b) => (regionCounts[b[0]] || 0) - (regionCounts[a[0]] || 0));
+    for (const [k, label] of sortedRegs) {
+      const cnt = regionCounts[k] || 0;
+      if (cnt === 0 && k !== "etc") continue;
+      const opt = document.createElement("option");
+      opt.value = k;
+      opt.textContent = cnt > 0 ? `${label} (${cnt})` : label;
+      regSel.appendChild(opt);
+    }
+
+    // Populate BOSS anchors
+    const bossAnchors = $("#bossGroupAnchors");
+    bossAnchors.innerHTML = (raw.boss_presets || [])
+      .map((g) => `<button type="button" class="chip" data-anchor="${esc(g.key)}">${esc(g.title)}</button>`)
+      .join("");
+  }
+
+  // ==================== SEARCH MODE & MOB QUICK-PICK BAR ====================
+  function updateSearchUI() {
+    $$("#searchModeSwitch .sm-btn").forEach((btn) => {
+      const on = btn.dataset.smode === state.searchMode;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+
+    const mapPlaceholders = {
+      maps: "按地图名、街道、大区或地图 ID 搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 240040511）",
+      mobs: "按地图名/街道查该区域所有怪物（如：蚂蚁广场 / 神木村 / 浅谷通道 / 忘却之路）",
+      boss: "搜 BOSS 名称、系列或 ID（如：扎昆 / 暗黑龙王 / 班·雷昂 / 暴力熊）",
+      finder: "按地图名/大区筛选推荐结果（如：神木村 / 新加坡 / 浅谷）",
+    };
+    const mobPlaceholders = {
+      maps: "按怪物名或怪物 ID 查刷怪最多的地图（如：老骷髅龙 / 僵尸蘑菇 / 绿水灵 / 水手绿灵）",
+      mobs: "按怪物名或怪物 ID 查弱点、抗性、免疫与属性（如：僵尸蘑菇 / 白狼人 / 扎昆 / 8800002）",
+      boss: "按 BOSS 名称、系列或 ID 搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 贝尔加莫特）",
+      finder: "按怪物名筛选包含该怪的推荐练级图（如：老骷髅龙 / 僵尸）",
+    };
+
+    const input = $("#searchInput");
+    input.placeholder = state.searchMode === "mob"
+      ? (mobPlaceholders[state.tab] || mobPlaceholders.maps)
+      : (mapPlaceholders[state.tab] || mapPlaceholders.maps);
+  }
+
+  function setSearchMode(mode, { rerender = true } = {}) {
+    if (mode !== "map" && mode !== "mob") return;
+    if (state.searchMode !== mode) {
+      state.searchMode = mode;
+      state.selectedMobId = null;
+      state.mapLimit = 36;
+      state.mobLimit = 48;
+    }
+    updateSearchUI();
+    if (rerender) renderCurrentView();
+  }
+
+  function renderMobPickBar() {
+    const bar = $("#mobPickBar");
+    const q = state.q.trim().toLowerCase();
+    if (!DATA || state.searchMode !== "mob" || !q || (state.tab !== "maps" && state.tab !== "finder")) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      return;
+    }
+
+    const matches = [];
+    for (const m of DATA.mobs) {
+      if (m._search.includes(q)) {
+        matches.push(m);
+      }
+    }
+    if (!matches.length) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      return;
+    }
+
+    matches.sort((a, b) => {
+      const aExact = a.n.toLowerCase() === q ? 1 : 0;
+      const bExact = b.n.toLowerCase() === q ? 1 : 0;
+      if (bExact !== aExact) return bExact - aExact;
+      const aHas = (a.maps && a.maps.length) ? 1 : 0;
+      const bHas = (b.maps && b.maps.length) ? 1 : 0;
+      if (bHas !== aHas) return bHas - aHas;
+      return (b.mc || 0) - (a.mc || 0) || a.lv - b.lv;
+    });
+
+    // Clear selectedMobId if it no longer matches current query
+    if (state.selectedMobId != null && !matches.some((m) => m.id === state.selectedMobId)) {
+      state.selectedMobId = null;
+    }
+
+    const shown = matches.slice(0, 12);
+    const chips = shown.map((m) => {
+      const mapCnt = (m.maps || []).length;
+      const isSel = state.selectedMobId === m.id;
+      return `
+        <button type="button" class="mob-pick-chip${isSel ? " active" : ""}" data-pick-mob="${m.id}" title="点击精准锁定「${esc(m.n)}」的刷怪地图">
+          ${renderSpriteHtml(m, "xs")}
+          <span>${esc(m.n)}</span>
+          <span class="mp-meta">Lv.${m.lv} · ${mapCnt > 0 ? mapCnt + "图" : "无静态点"}</span>
+        </button>
+      `;
+    });
+
+    const detailMobId = state.selectedMobId != null ? state.selectedMobId : (matches.length === 1 ? matches[0].id : null);
+    const detailBtn = detailMobId != null
+      ? `<button type="button" class="mob-pick-detail-btn" data-mob-id="${detailMobId}">查看该怪属性/弱点 →</button>`
+      : "";
+
+    bar.hidden = false;
+    bar.innerHTML = `
+      <span class="mob-pick-label">匹配怪物 (${matches.length})：</span>
+      ${chips.join("")}
+      ${detailBtn}
+    `;
+  }
+
+  // ==================== TAB 1: MAPS RENDERING ====================
+  function filterMaps() {
+    const q = state.q.trim().toLowerCase();
+    const lvRange = parseLevelRange(state.mapLevel);
+    const isMobMode = state.searchMode === "mob" && Boolean(q || state.selectedMobId != null);
+
+    const runPass = (ignoreRecommendedCat) => {
+      const list = [];
+      for (const mp of DATA.maps) {
+        if (!ignoreRecommendedCat) {
+          if (state.mapCat === "recommended") {
+            if (mp.cat !== "normal" && mp.cat !== "hidden" && mp.cat !== "custom") continue;
+          } else if (state.mapCat !== "all") {
+            if (mp.cat !== state.mapCat) continue;
+          }
+        }
+
+        if (state.mapRegion && mp.reg !== state.mapRegion) continue;
+        if (lvRange && (mp.lv1 < lvRange[0] || mp.lv0 > lvRange[1])) continue;
+
+        if (state.mapWeak) {
+          if (state.mapWeak === "U") {
+            if (!mp._hasUndead) continue;
+          } else {
+            if (!mp._weakSet.has(state.mapWeak)) continue;
+            if (state.mapAvoidResist && mp._resOrImmSet.has(state.mapWeak)) continue;
+          }
+        }
+
+        let matchedMobCount = 0;
+        let focusMobId = null;
+
+        if (isMobMode) {
+          const hitMobs = [];
+          for (const [mid, cnt] of mp.mobs) {
+            if (state.selectedMobId != null) {
+              if (mid === state.selectedMobId) {
+                matchedMobCount += cnt;
+                hitMobs.push(mid);
+              }
+            } else {
+              const mb = mobById.get(mid);
+              if (mb && mb._search.includes(q)) {
+                matchedMobCount += cnt;
+                hitMobs.push(mid);
+              }
+            }
+          }
+          if (matchedMobCount <= 0) continue;
+          focusMobId = state.selectedMobId != null ? state.selectedMobId : (hitMobs.length === 1 ? hitMobs[0] : null);
+        } else if (q) {
+          if (!mp._mapSearch.includes(q)) continue;
+        }
+
+        list.push({ mp, matchedMobCount, focusMobId });
+      }
+      return list;
+    };
+
+    let autoExpanded = false;
+    let out = runPass(false);
+    // In "按怪物" mode, if default "推荐刷怪图" yields 0 maps (e.g. searching a BOSS/event mob), auto-include BOSS/event maps
+    if (isMobMode && out.length === 0 && state.mapCat === "recommended") {
+      out = runPass(true);
+      autoExpanded = out.length > 0;
+    }
+
+    // Sorting
+    const catRank = { normal: 0, hidden: 1, custom: 2, boss: 3, event: 4 };
+    out.sort((a, b) => {
+      if (isMobMode && state.mapSort === "default") {
+        const ra = a.mp.cat === "event" ? 1 : 0;
+        const rb = b.mp.cat === "event" ? 1 : 0;
+        if (ra !== rb) return ra - rb;
+        if (b.matchedMobCount !== a.matchedMobCount) return b.matchedMobCount - a.matchedMobCount;
+        return (catRank[a.mp.cat] ?? 9) - (catRank[b.mp.cat] ?? 9) || b.mp.tot - a.mp.tot;
+      }
+      const ma = a.mp, mb = b.mp;
+      switch (state.mapSort) {
+        case "spawns_desc": return mb.tot - ma.tot || mb.rc - ma.rc;
+        case "reg_desc": return mb.rc - ma.rc || mb.tot - ma.tot;
+        case "lv_asc": return (ma.lv0 || 999) - (mb.lv0 || 999) || mb.tot - ma.tot;
+        case "lv_desc": return mb.lv1 - ma.lv1 || mb.tot - ma.tot;
+        case "exp_desc": return mb._avgExp - ma._avgExp || mb.tot - ma.tot;
+        case "total_exp_desc": return mb._totalExp - ma._totalExp;
+        default: {
+          if (state.mapWeak) {
+            const wa = countWeakSpawns(ma, state.mapWeak);
+            const wb = countWeakSpawns(mb, state.mapWeak);
+            if (wb !== wa) return wb - wa;
+          }
+          return mb.rc - ma.rc || mb.tot - ma.tot;
+        }
+      }
+    });
+
+    return { items: out, isMobMode, autoExpanded };
+  }
+
+  function countWeakSpawns(mp, weakKey) {
+    let sum = 0;
+    for (const [mid, cnt] of mp.mobs) {
+      const mb = mobById.get(mid);
+      if (!mb) continue;
+      if (weakKey === "U" ? mb.u : mb._el.weak.includes(weakKey)) sum += cnt;
+    }
+    return sum;
+  }
+
+  function renderMapCardHtml(mp, extraBadgeHtml = "", opts = {}) {
+    const cat = CAT_LABELS[mp.cat] || CAT_LABELS.normal;
+    const isMobFocus = Boolean(opts.isMobMode && opts.matchedMobCount > 0);
+    const q = (opts.mobQuery || "").trim().toLowerCase();
+    const selMid = opts.selectedMobId != null ? Number(opts.selectedMobId) : null;
+
+    const isMobHit = (mid, mb) => {
+      if (!isMobFocus) return false;
+      if (selMid != null) return mid === selMid;
+      return Boolean(q && mb && mb._search.includes(q));
+    };
+
+    // Put matched target monsters at the very top of the card preview in "按怪物" mode
+    const orderedMobs = isMobFocus
+      ? [...mp.mobs].sort((a, b) => {
+          const ha = isMobHit(a[0], mobById.get(a[0])) ? 1 : 0;
+          const hb = isMobHit(b[0], mobById.get(b[0])) ? 1 : 0;
+          return hb - ha || b[1] - a[1];
+        })
+      : mp.mobs;
+
+    const maxShow = 4;
+    const mobRows = orderedMobs.slice(0, maxShow).map(([mid, cnt, rc, mt]) => {
+      const mb = mobById.get(mid);
+      const name = mb ? mb.n : `怪物_${mid}`;
+      const isHit = isMobHit(mid, mb);
+      const timeTag = mt > 0 ? `<span class="badge b-res">⏱${mt}s</span>` : mt < 0 ? `<span class="badge b-res">单次</span>` : "";
+      return `
+        <div class="mc-mob-row${isHit ? " highlight-match" : ""}">
+          ${renderSpriteHtml(mb, "sm")}
+          <div class="mc-mob-info">
+            <div class="mc-mob-top">
+              <span class="mc-mob-name">${esc(name)}</span>
+              ${mb ? `<span class="mc-mob-lv">Lv.${mb.lv}</span>` : ""}
+              ${timeTag}
+            </div>
+            <div class="mc-mob-tags">${renderElemBadges(mb, { compact: true })}</div>
+          </div>
+          <span class="mc-mob-qty">×${cnt}</span>
+        </div>
+      `;
+    });
+
+    const moreCount = orderedMobs.length - maxShow;
+    const spawnBreakdown = [];
+    if (mp.rc > 0) spawnBreakdown.push(`常规 ${mp.rc}`);
+    if (mp.cc > 0) spawnBreakdown.push(`定时 ${mp.cc}`);
+    if (mp.oc > 0) spawnBreakdown.push(`一次 ${mp.oc}`);
+
+    const countBoxHtml = isMobFocus
+      ? `
+          <div class="mc-count-box mob-focus">
+            <div class="mc-count-num">×${opts.matchedMobCount}</div>
+            <div class="mc-count-lbl">目标怪 / 共${mp.tot}点</div>
+          </div>
+        `
+      : `
+          <div class="mc-count-box">
+            <div class="mc-count-num">${mp.tot}</div>
+            <div class="mc-count-lbl">${spawnBreakdown.slice(0, 2).join("·") || "刷怪点"}</div>
+          </div>
+        `;
+
+    const hlAttr = opts.focusMobId ? ` data-hl-mob="${opts.focusMobId}"` : "";
+
+    return `
+      <article class="map-card" data-map-id="${mp.id}"${hlAttr}>
+        <div class="mc-head">
+          <div class="mc-title-col">
+            <div class="mc-region-line">
+              <span class="badge ${cat.cls}">${cat.text}</span>
+              <span class="badge b-reg">${esc(mp.sn || mp._regLabel)}</span>
+              ${extraBadgeHtml}
+            </div>
+            <h3 class="mc-title">${esc(mp.mn)}</h3>
+            <div class="mc-sub">
+              <span>ID: ${mp.id}</span>
+              <span>刷怪倍率 ×${mp.mr}</span>
+              ${mp.fc ? `<span>上限 ${mp.fc}</span>` : ""}
+              ${mp.mm ? `<span>🗺️ 含小地图</span>` : ""}
+            </div>
+          </div>
+          ${countBoxHtml}
+        </div>
+
+        <div class="mc-mobs">
+          ${mobRows.join("")}
+          ${moreCount > 0 ? `<div class="mc-more-mobs">还有 +${moreCount} 种怪物，点开查看全部</div>` : ""}
+        </div>
+
+        <div class="mc-foot">
+          <span>Lv.${mp.lv0}${mp.lv1 !== mp.lv0 ? "~" + mp.lv1 : ""} · 均EXP ${fmtNum(mp._avgExp)}</span>
+          <span class="mc-cta">${opts.focusMobId ? "高亮看该怪点位 →" : "查看点位图 →"}</span>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderMapsView() {
+    renderMobPickBar();
+    const { items, isMobMode, autoExpanded } = filterMaps();
+    const total = items.length;
+    const shown = items.slice(0, state.mapLimit);
+
+    let modeHint = "";
+    if (isMobMode) {
+      const selMob = state.selectedMobId != null ? mobById.get(state.selectedMobId) : null;
+      const targetTxt = selMob ? `「${esc(selMob.n)}」` : `“${esc(state.q.trim())}”`;
+      modeHint = `（按怪物 ${targetTxt} 匹配，按该怪刷怪数降序${autoExpanded ? " · 已自动展开含 BOSS/副本地图" : ""}）`;
+    } else if (state.q.trim()) {
+      modeHint = `（按地图名/街道匹配“${esc(state.q.trim())}”）`;
+    }
+
+    $("#mapResultCount").innerHTML = `共找到 <b>${total}</b> 张刷怪地图${modeHint}${total > shown.length ? ` · 当前显示前 ${shown.length} 张` : ""}`;
+
+    const grid = $("#mapsGrid");
+    if (!shown.length) {
+      const tip = state.searchMode === "map" && state.q.trim()
+        ? `按地图名未找到“${esc(state.q.trim())}”——如果你搜的是<b>怪物名</b>，请点击搜索框左侧切换为「👾 按怪物」！`
+        : state.searchMode === "mob" && state.q.trim()
+        ? `未找到刷新“${esc(state.q.trim())}”的静态刷怪地图（可能是远征脚本召唤 BOSS，可点击上方候选胶囊「查看该怪属性」或切到「👾 怪物图鉴」查看）。`
+        : `没有找到符合条件的刷怪地图，试试切换分类（如「全部地图」）或放宽筛选条件。`;
+      grid.innerHTML = `<div class="empty">${tip}</div>`;
+      $("#mapsMoreWrap").hidden = true;
+      return;
+    }
+
+    grid.innerHTML = shown
+      .map(({ mp, matchedMobCount, focusMobId }) =>
+        renderMapCardHtml(mp, "", {
+          isMobMode,
+          matchedMobCount,
+          focusMobId,
+          mobQuery: state.q,
+          selectedMobId: state.selectedMobId,
+        })
+      )
+      .join("");
+    const moreWrap = $("#mapsMoreWrap");
+    if (total > shown.length) {
+      moreWrap.hidden = false;
+      $("#mapsMoreBtn").textContent = `加载更多地图（还有 ${total - shown.length} 张）`;
+    } else {
+      moreWrap.hidden = true;
+    }
+  }
+
+  // ==================== TAB 2: MOBS RENDERING ====================
+  function filterMobs() {
+    const q = state.q.trim().toLowerCase();
+    const lvRange = parseLevelRange(state.mobLevel);
+    const out = [];
+
+    for (const m of DATA.mobs) {
+      if (state.mobOnlyField && !(m.mc > 0)) continue;
+
+      if (lvRange && (m.lv < lvRange[0] || m.lv > lvRange[1])) continue;
+
+      if (state.mobWeak && !m._el.weak.includes(state.mobWeak)) continue;
+
+      switch (state.mobTrait) {
+        case "undead": if (!m.u) continue; break;
+        case "boss": if (!m.b) continue; break;
+        case "has_immune": if (m._el.imm.length === 0) continue; break;
+        case "has_resist": if (m._el.res.length === 0) continue; break;
+        case "phy_imm": if (!m._hasPhyImm) continue; break;
+        case "mag_imm": if (!m._hasMagImm) continue; break;
+        case "reflect": if (!m._hasReflect) continue; break;
+        case "special_dmg": if (!m.fd && !m.ona && !m.inv) continue; break;
+      }
+
+      if (q) {
+        let hit = false;
+        if (state.searchMode === "mob") {
+          hit = m._search.includes(q);
+        } else {
+          // "按地图" mode inside Monster Codex: find all monsters spawning in matching map/street/region
+          if (m.maps) {
+            for (const [mid] of m.maps) {
+              const mp = mapById.get(mid);
+              if (mp && mp._mapSearch.includes(q)) {
+                hit = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!hit) continue;
+      }
+
+      out.push(m);
+    }
+
+    out.sort((a, b) => {
+      switch (state.mobSort) {
+        case "lv_desc": return b.lv - a.lv || b.hp - a.hp;
+        case "exp_desc": return b.exp - a.exp || b.lv - a.lv;
+        case "hp_desc": return b.hp - a.hp || b.lv - a.lv;
+        case "ratio_desc": return b._ratio - a._ratio || b.exp - a.exp;
+        case "maps_desc": return (b.mc || 0) - (a.mc || 0) || a.lv - b.lv;
+        default: return a.lv - b.lv || a.id - b.id;
+      }
+    });
+
+    return out;
+  }
+
+  function renderMobsView() {
+    renderMobPickBar();
+    const items = filterMobs();
+    const total = items.length;
+    const shown = items.slice(0, state.mobLimit);
+
+    const qTrim = state.q.trim();
+    const modeTag = qTrim
+      ? (state.searchMode === "map" ? `（按地图“${esc(qTrim)}”筛选图内怪物）` : `（按怪物名/ID匹配“${esc(qTrim)}”）`)
+      : "";
+    $("#mobResultCount").innerHTML = `共找到 <b>${total}</b> 只怪物${modeTag}${total > shown.length ? ` · 当前显示前 ${shown.length} 只` : ""}`;
+
+    const grid = $("#mobsGrid");
+    if (!shown.length) {
+      const tip = qTrim && state.searchMode === "map"
+        ? `按地图名未找到“${esc(qTrim)}”里的怪物——如果你搜的是<b>怪物名</b>，请点击搜索框左侧切换为「👾 按怪物」！`
+        : `没有找到符合条件的怪物，可取消「仅看野外可刷怪」查看全服含 BOSS/副本怪物。`;
+      grid.innerHTML = `<div class="empty">${tip}</div>`;
+      $("#mobsMoreWrap").hidden = true;
+      return;
+    }
+
+    grid.innerHTML = shown.map((m) => {
+      const topMaps = (m.maps || []).slice(0, 3).map(([mid, cnt]) => {
+        const mp = mapById.get(mid);
+        if (!mp) return "";
+        return `<button type="button" class="mini-map-link" data-jump-map="${mid}" data-hl-mob="${m.id}">🗺️ ${esc(mp.mn)} ×${cnt}</button>`;
+      }).join("");
+
+      return `
+        <article class="mob-card" data-mob-id="${m.id}">
+          <div class="mob-card-top">
+            ${renderSpriteHtml(m, "md")}
+            <div class="mob-card-main">
+              <div class="mob-card-name-row">
+                <span class="mob-card-name">${esc(m.n)}</span>
+                <span class="mob-card-id">#${m.id}</span>
+              </div>
+              <div class="mob-stat-line">
+                <span>Lv.<b>${m.lv}</b></span>
+                <span>HP <b>${fmtNum(m.hp)}</b></span>
+                <span>EXP <b>${fmtNum(m.exp)}</b></span>
+              </div>
+              <div class="mob-tags-wrap">
+                ${renderElemBadges(m) || `<span class="badge b-reg">无特殊元素属性</span>`}
+              </div>
+            </div>
+          </div>
+          ${topMaps ? `<div class="mob-card-maps">${topMaps}</div>` : ""}
+        </article>
+      `;
+    }).join("");
+
+    const moreWrap = $("#mobsMoreWrap");
+    if (total > shown.length) {
+      moreWrap.hidden = false;
+      $("#mobsMoreBtn").textContent = `加载更多怪物（还有 ${total - shown.length} 只）`;
+    } else {
+      moreWrap.hidden = true;
+    }
+  }
+
+  // ==================== TAB 3: BOSS WEAKNESS TABLE ====================
+  function renderBossView() {
+    const q = state.q.trim().toLowerCase();
+    const wk = state.bossWeak;
+    const container = $("#bossGroups");
+    const blocks = [];
+
+    for (const grp of DATA.boss_presets || []) {
+      const rows = [];
+      for (const item of grp.mobs) {
+        const m = mobById.get(item.id);
+        if (!m) continue;
+        if (wk && !m._el.weak.includes(wk)) continue;
+        if (q && !(`${item.alias} ${m.n} ${m.id} ${grp.title}`).toLowerCase().includes(q)) continue;
+
+        const weakHtml = m._el.weak.length
+          ? m._el.weak.map((c) => `<span class="badge b-weak-${c}">${ELEM_META[c].icon} ${ELEM_META[c].name}</span>`).join(" ")
+          : `<span style="color:#94a3b8">-</span>`;
+
+        const resHtml = m._el.res.length
+          ? m._el.res.map((c) => `<span class="badge b-res">${ELEM_META[c].name}</span>`).join(" ")
+          : `<span style="color:#cbd5e1">-</span>`;
+
+        const immHtml = m._el.imm.length
+          ? m._el.imm.map((c) => `<span class="badge b-imm">免${ELEM_META[c].name}</span>`).join(" ")
+          : `<span style="color:#cbd5e1">-</span>`;
+
+        const dangerSkills = [];
+        for (const [sid] of m.sk || []) {
+          const sm = MOB_SKILL_META[sid];
+          if (sm && sm.danger) {
+            dangerSkills.push(`<span class="badge b-danger">${sm.icon || "⚠️"} ${sm.name}</span>`);
+          }
+        }
+        if (m.u) dangerSkills.unshift(`<span class="badge b-undead">✝ 不死</span>`);
+
+        rows.push(`
+          <tr data-mob-id="${m.id}">
+            <td>
+              <div class="boss-cell-name">
+                ${renderSpriteHtml(m, "sm")}
+                <div>
+                  <div class="nm">${esc(item.alias)}</div>
+                  <div class="sub">Lv.${m.lv} · HP ${fmtNum(m.hp)} · #${m.id}</div>
+                </div>
+              </div>
+            </td>
+            <td>${weakHtml}</td>
+            <td>${resHtml}</td>
+            <td>${immHtml}</td>
+            <td>${dangerSkills.slice(0, 4).join(" ") || `<span style="color:#cbd5e1">-</span>`}</td>
+          </tr>
+        `);
+      }
+
+      if (rows.length) {
+        blocks.push(`
+          <div class="boss-group-card" id="boss-grp-${esc(grp.key)}">
+            <div class="boss-group-head">
+              <h3 class="boss-group-title">${esc(grp.title)}</h3>
+              <span class="badge b-boss">${esc(grp.tag)} · ${rows.length}项</span>
+            </div>
+            <div class="boss-table-wrap">
+              <table class="boss-table">
+                <thead>
+                  <tr>
+                    <th>BOSS / 部位</th>
+                    <th>弱点 (150%)</th>
+                    <th>抗性 (50%)</th>
+                    <th>免疫 (0%)</th>
+                    <th>核心威胁技能</th>
+                  </tr>
+                </thead>
+                <tbody>${rows.join("")}</tbody>
+              </table>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    container.innerHTML = blocks.length
+      ? blocks.join("")
+      : `<div class="empty">当前筛选条件下没有匹配的 BOSS，试试切换其他弱点或清空搜索词。</div>`;
+  }
+
+  // ==================== TAB 4: CLASS & LEVEL SMART FINDER ====================
+  function renderFinderView() {
+    renderMobPickBar();
+    const preset = JOB_PRESETS[state.finderJob] || JOB_PRESETS.il;
+    const lv = Math.max(1, Math.min(200, Number(state.finderLevel) || 70));
+    const span = Number(state.finderRange) || 15;
+    const minLv = span >= 999 ? 1 : Math.max(1, lv - Math.min(10, span));
+    const maxLv = span >= 999 ? 999 : lv + span;
+    const q = state.q.trim().toLowerCase();
+    const isMobMode = state.searchMode === "mob" && Boolean(q || state.selectedMobId != null);
+
+    const scored = [];
+    for (const mp of DATA.maps) {
+      if (mp.cat === "event" || mp.cat === "boss") continue;
+      if (!state.finderIncludeCustom && (mp.cat === "custom" || mp.cat === "hidden")) continue;
+      if (mp.rc < 4) continue;
+      let matchedMobCount = 0;
+      if (isMobMode) {
+        for (const [mid, cnt] of mp.mobs) {
+          if (state.selectedMobId != null ? mid === state.selectedMobId : (mobById.get(mid) && mobById.get(mid)._search.includes(q))) {
+            matchedMobCount += cnt;
+          }
+        }
+        if (matchedMobCount <= 0) continue;
+      } else if (q && !mp._mapSearch.includes(q)) {
+        continue;
+      }
+
+      // Evaluate each mob in this map
+      let inRangeSpawns = 0;
+      let weakSpawns = 0;
+      let resistSpawns = 0;
+      let immSpawns = 0;
+      let hasDangerousImm = false;
+      let weightedExp = 0;
+
+      for (const [mid, cnt, rc] of mp.mobs) {
+        const mb = mobById.get(mid);
+        if (!mb || rc <= 0) continue;
+        if (mb.lv >= minLv && mb.lv <= maxLv) inRangeSpawns += rc;
+        if (mb._hasPhyImm || mb._hasMagImm || mb._hasReflect) hasDangerousImm = true;
+
+        let isWeak = false;
+        let isRes = false;
+        let isImm = false;
+        if (preset.undead && mb.u) isWeak = true;
+        for (const el of preset.weak) {
+          const v = mb._el.map[el];
+          if (v === 3) isWeak = true;
+          else if (v === 2) isRes = true;
+          else if (v === 1) isImm = true;
+        }
+        if (preset.isPhys) {
+          const pv = mb._el.map.P;
+          if (pv === 2) isRes = true;
+          if (pv === 1 || mb._hasPhyImm) isImm = true;
+        }
+
+        if (isWeak) weakSpawns += rc;
+        if (isRes && !isWeak) resistSpawns += rc;
+        if (isImm && !isWeak) immSpawns += rc;
+        weightedExp += mb.exp * rc * (isWeak ? 1.45 : isImm ? 0.1 : isRes ? 0.55 : 1.0);
+      }
+
+      if (inRangeSpawns <= 0) continue;
+      if (state.finderNoImmSkill && hasDangerousImm) continue;
+      if (state.finderAvoidResist && (immSpawns > 0 || resistSpawns / mp.rc > 0.25)) continue;
+
+      const weakRatio = mp.rc > 0 ? weakSpawns / mp.rc : 0;
+      if (!preset.isPhys && preset.weak.length > 0 && weakSpawns === 0) continue;
+
+      // Level closeness bonus
+      const avgLv = (mp.lv0 + mp.lv1) / 2;
+      const lvDiff = Math.abs(avgLv - lv);
+      const lvFactor = Math.max(0.45, 1.15 - lvDiff * 0.025);
+      const effExp = weightedExp * (mp.mr || 1);
+      const score = effExp * (1 + weakRatio * 1.1) * lvFactor * Math.sqrt(Math.min(mp.rc, 50));
+
+      scored.push({ mp, score, weakRatio, weakSpawns, effExp });
+    }
+
+    scored.sort((a, b) => b.score - a.score);
+    const top = scored.slice(0, 36);
+
+    $("#finderResultCount").innerHTML = `为 <b>Lv.${lv} ${esc(preset.name)}</b> 推荐 <b>${scored.length}</b> 张高匹配刷怪图（展示 Top ${top.length}）`;
+
+    const grid = $("#finderGrid");
+    if (!top.length) {
+      grid.innerHTML = `<div class="empty">当前等级段没有找到强克制地图，试着调大「等级跨度」或取消「避开抗性/免疫图」。</div>`;
+      return;
+    }
+
+    grid.innerHTML = top.map((item, idx) => {
+      const pct = Math.round(item.weakRatio * 100);
+      const badge = pct > 0
+        ? `<span class="badge b-score">#${idx + 1} · ${pct}%克制 (${item.weakSpawns}点)</span>`
+        : `<span class="badge b-score">#${idx + 1} · 刷怪密度 ${item.mp.rc}点</span>`;
+      return renderMapCardHtml(item.mp, badge, {
+        isMobMode,
+        matchedMobCount: isMobMode ? item.mp.mobs.reduce((acc, [mid, cnt]) => {
+          const hit = state.selectedMobId != null ? mid === state.selectedMobId : (mobById.get(mid) && mobById.get(mid)._search.includes(q));
+          return acc + (hit ? cnt : 0);
+        }, 0) : 0,
+        focusMobId: state.selectedMobId,
+        mobQuery: state.q,
+        selectedMobId: state.selectedMobId,
+      });
+    }).join("");
+  }
+
+  // ==================== MODAL 1: MAP DETAIL & INTERACTIVE CANVAS ====================
+  async function openMapModal(mapId, highlightMobId = null) {
+    const mp = mapById.get(Number(mapId));
+    if (!mp) return;
+
+    closeAllModals(false);
+    const modal = $("#mapModal");
+    modal.classList.add("open");
+    document.body.style.overflow = "hidden";
+    history.replaceState(null, "", `#map=${mp.id}`);
+
+    const cat = CAT_LABELS[mp.cat] || CAT_LABELS.normal;
+    $("#mapModalTitle").textContent = mp.mn;
+    $("#mapModalSub").innerHTML = [
+      `<span class="badge ${cat.cls}">${cat.text}</span>`,
+      `<span>${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""}</span>`,
+      `<span>地图 ID: <b>${mp.id}</b></span>`,
+      mp.lc ? `<span>关联镜像副本: ${mp.lc} 个</span>` : "",
+    ].join("");
+
+    const body = $("#mapModalBody");
+    body.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载该地图的地形与刷怪点位坐标...</div></div>`;
+
+    let detail = null;
+    try {
+      detail = await loadMapDetail(mp);
+    } catch (e) {
+      body.innerHTML = `<div class="empty">地图点位分片加载失败：${esc(e.message)}<div style="margin-top:8px;font-size:12px">若为本地预览，请确认 <code>启动本地预览.bat</code> 服务仍在运行，然后重试。</div></div>`;
+      return;
+    }
+    if (!detail) {
+      body.innerHTML = `<div class="empty">未找到该地图的详细坐标数据。</div>`;
+      return;
+    }
+
+    // Color assignment per mob in map
+    const mobColorMap = new Map();
+    mp.mobs.forEach(([mid], idx) => {
+      mobColorMap.set(mid, SPAWN_PALETTE[idx % SPAWN_PALETTE.length]);
+    });
+
+    // Compute Vertical Layer Distribution
+    const layerHtml = buildLayerDistributionHtml(detail.sp);
+
+    // Build Legend pills
+    const legendHtml = mp.mobs.map(([mid, cnt]) => {
+      const mb = mobById.get(mid);
+      const col = mobColorMap.get(mid);
+      const isHl = highlightMobId && Number(highlightMobId) === mid;
+      return `
+        <button type="button" class="legend-pill${isHl ? " active" : ""}" data-legend-mob="${mid}">
+          <span class="legend-dot" style="background:${col}"></span>
+          <span>${esc(mb ? mb.n : "怪物_" + mid)} ×${cnt}</span>
+        </button>
+      `;
+    }).join("");
+
+    // Build Map Mob Table
+    const tableRows = mp.mobs.map(([mid, cnt, rc, mt]) => {
+      const mb = mobById.get(mid);
+      const col = mobColorMap.get(mid);
+      const timed = cnt - rc;
+      const qtyDetail = timed > 0 ? `${cnt} <small style="color:#64748b">(常规${rc}/定时${timed})</small>` : `${cnt}`;
+      return `
+        <tr data-mob-id="${mid}">
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;min-width:140px">
+              <span class="legend-dot" style="background:${col}"></span>
+              ${renderSpriteHtml(mb, "sm")}
+              <div>
+                <div style="font-weight:700;color:#0f172a">${esc(mb ? mb.n : "怪物_" + mid)}</div>
+                <div style="font-size:11px;color:#64748b">#${mid} · ${esc(formatMobTime(mt))}</div>
+              </div>
+            </div>
+          </td>
+          <td style="font-weight:800;color:#1e3a5f;white-space:nowrap">${qtyDetail}</td>
+          <td style="white-space:nowrap">${mb ? "Lv." + mb.lv : "-"}</td>
+          <td style="white-space:nowrap">${mb ? fmtNum(mb.hp) : "-"}</td>
+          <td style="white-space:nowrap">${mb ? fmtNum(mb.exp) : "-"}</td>
+          <td><div style="display:flex;flex-wrap:wrap;gap:3px">${renderElemBadges(mb) || "-"}</div></td>
+        </tr>
+      `;
+    }).join("");
+
+    body.innerHTML = `
+      <div class="stat-strip">
+        <div class="stat-pill"><div class="lbl">总刷怪点位</div><div class="val">${mp.tot} 点</div></div>
+        <div class="stat-pill"><div class="lbl">常规 / 定时 / 一次</div><div class="val navy">${mp.rc} / ${mp.cc} / ${mp.oc}</div></div>
+        <div class="stat-pill"><div class="lbl">刷怪倍率 (mobRate)</div><div class="val navy">×${mp.mr}${mp.fc ? " (上限" + mp.fc + ")" : ""}</div></div>
+        <div class="stat-pill"><div class="lbl">等级跨度 / 均EXP</div><div class="val">Lv.${mp.lv0}~${mp.lv1} · ${fmtNum(mp._avgExp)}</div></div>
+      </div>
+
+      <div class="section-box">
+        <div class="sec-head">
+          <div class="sec-title">📍 交互式刷怪点位与地形分布图（可拖拽 / 缩放 / 点选点位）</div>
+        </div>
+        <div class="viewer-toolbar">
+          <div class="viewer-toggles">
+            ${detail.mm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
+            <button type="button" class="vbtn on" data-toggle="foothold">📐 地形线</button>
+            <button type="button" class="vbtn on" data-toggle="range">↔️ 巡逻区间</button>
+            <button type="button" class="vbtn on" data-toggle="portals">🚪 传送门</button>
+          </div>
+          <div class="viewer-zoom">
+            <button type="button" class="vbtn" data-zoom="in">＋</button>
+            <button type="button" class="vbtn" data-zoom="out">－</button>
+            <button type="button" class="vbtn" data-zoom="fit">适应窗口</button>
+          </div>
+        </div>
+        <div class="spawn-info-bar" id="spawnInfoBar">
+          <span>💡 悬停或点击图中任意<b>圆点/菱形</b>查看精确坐标与巡逻范围；点击下方图例可单独筛选某种怪物。</span>
+        </div>
+        <div class="canvas-frame" id="canvasFrame">
+          <canvas id="mapCanvas"></canvas>
+        </div>
+        <div class="legend-bar" id="mapLegendBar">${legendHtml}</div>
+      </div>
+
+      ${layerHtml}
+
+      <div class="section-box">
+        <div class="sec-head">
+          <div class="sec-title">👾 本图刷怪清单（点击怪物查看完整弱点/抗性/免疫与技能）</div>
+        </div>
+        <div class="boss-table-wrap">
+          <table class="detail-table">
+            <thead>
+              <tr>
+                <th>怪物</th>
+                <th>刷怪点数</th>
+                <th>等级</th>
+                <th>HP</th>
+                <th>EXP</th>
+                <th>弱点 / 抗性 / 免疫 / 机制</th>
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    // Initialize interactive Canvas viewer
+    activeMapViewer = new MapCanvasViewer({
+      canvas: $("#mapCanvas"),
+      frame: $("#canvasFrame"),
+      infoBar: $("#spawnInfoBar"),
+      mapObj: mp,
+      detail,
+      mobColorMap,
+      initialFilterMobId: highlightMobId ? Number(highlightMobId) : null,
+    });
+    if (highlightMobId) {
+      updateLegendVisuals(Number(highlightMobId));
+    }
+  }
+
+  function buildLayerDistributionHtml(spawns) {
+    if (!spawns || spawns.length === 0) return "";
+    const ys = spawns.map((s) => s[3]);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const span = maxY - minY;
+    if (span < 160) {
+      return `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">📊 地形分层分布</div><span class="badge b-cat-normal">平层 / 单层地形（垂直落差仅 ${span}px）</span></div>
+        </div>
+      `;
+    }
+    const step = span / 3;
+    const buckets = [
+      { label: "上层", count: 0 },
+      { label: "中层", count: 0 },
+      { label: "下层", count: 0 },
+    ];
+    for (const y of ys) {
+      if (y < minY + step) buckets[0].count++;
+      else if (y < minY + step * 2) buckets[1].count++;
+      else buckets[2].count++;
+    }
+    const rows = buckets.map((b) => {
+      const pct = Math.round((b.count / spawns.length) * 100);
+      return `
+        <div class="tier-row">
+          <span class="tier-name">${b.label}</span>
+          <div class="tier-bar-bg"><div class="tier-bar-fill" style="width:${pct}%"></div></div>
+          <span class="tier-cnt">${b.count} (${pct}%)</span>
+        </div>
+      `;
+    }).join("");
+    return `
+      <div class="section-box">
+        <div class="sec-head">
+          <div class="sec-title">📊 上 / 中 / 下层刷怪点位分布</div>
+          <span style="font-size:11.5px;color:#64748b">垂直跨度 ${span}px</span>
+        </div>
+        <div class="tier-list">${rows}</div>
+      </div>
+    `;
+  }
+
+  function updateLegendVisuals(filterMobId) {
+    $$("#mapLegendBar .legend-pill").forEach((btn) => {
+      const mid = Number(btn.dataset.legendMob);
+      if (filterMobId == null) {
+        btn.classList.remove("active", "dim");
+      } else if (mid === filterMobId) {
+        btn.classList.add("active");
+        btn.classList.remove("dim");
+      } else {
+        btn.classList.remove("active");
+        btn.classList.add("dim");
+      }
+    });
+  }
+
+  class MapCanvasViewer {
+    constructor({ canvas, frame, infoBar, mapObj, detail, mobColorMap, initialFilterMobId = null }) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d");
+      this.frame = frame;
+      this.infoBar = infoBar;
+      this.mp = mapObj;
+      this.detail = detail;
+      this.mobColorMap = mobColorMap;
+      this.filterMobId = initialFilterMobId;
+
+      this.layers = { minimap: Boolean(detail.mm), foothold: true, range: true, portals: true };
+      this.scale = 1;
+      this.tx = 0;
+      this.ty = 0;
+      this.hovered = null;
+      this.selected = null;
+      this.mmAtlasImg = null;
+
+      this.bounds = this._computeBounds();
+      this._resize();
+      this.fitView();
+      this._bindEvents();
+
+      if (detail.mm && DATA.mm_atlases && DATA.mm_atlases[detail.mm.a]) {
+        const atlasEntry = DATA.mm_atlases[detail.mm.a];
+        const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+        loadImageCached(url).then((img) => {
+          this.mmAtlasImg = img;
+          this.draw();
+        });
+      }
+    }
+
+    _computeBounds() {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      const addPt = (x, y) => {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      };
+      for (const s of this.detail.sp || []) {
+        addPt(s[1], s[3]);
+        if (s[4] !== 0 || s[5] !== 0) {
+          addPt(s[4], s[3]);
+          addPt(s[5], s[3]);
+        }
+      }
+      for (const f of this.detail.fh || []) {
+        addPt(f[1], f[2]);
+        addPt(f[3], f[4]);
+      }
+      for (const p of this.detail.p || []) {
+        addPt(p[0], p[1]);
+      }
+      if (this.detail.mm) {
+        const mm = this.detail.mm;
+        const sf = 1 << (mm.mag || 4);
+        addPt(-mm.cx, -mm.cy);
+        addPt(-mm.cx + mm.iw * sf, -mm.cy + mm.ih * sf);
+      }
+      if (!Number.isFinite(minX)) return { minX: -500, maxX: 500, minY: -300, maxY: 300 };
+      if (maxX - minX < 100) { minX -= 100; maxX += 100; }
+      if (maxY - minY < 100) { minY -= 100; maxY += 100; }
+      return { minX, maxX, minY, maxY };
+    }
+
+    _resize() {
+      const rect = this.frame.getBoundingClientRect();
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.cssW = Math.max(200, rect.width);
+      this.cssH = Math.max(200, rect.height);
+      this.canvas.width = Math.round(this.cssW * this.dpr);
+      this.canvas.height = Math.round(this.cssH * this.dpr);
+    }
+
+    fitView() {
+      const bw = this.bounds.maxX - this.bounds.minX;
+      const bh = this.bounds.maxY - this.bounds.minY;
+      const pad = 28;
+      this.scale = Math.min((this.cssW - pad * 2) / bw, (this.cssH - pad * 2) / bh);
+      const cx = (this.bounds.minX + this.bounds.maxX) / 2;
+      const cy = (this.bounds.minY + this.bounds.maxY) / 2;
+      this.tx = this.cssW / 2 - cx * this.scale;
+      this.ty = this.cssH / 2 - cy * this.scale;
+      this.draw();
+    }
+
+    zoomAt(factor, sx = this.cssW / 2, sy = this.cssH / 2) {
+      const newScale = Math.max(0.03, Math.min(2.5, this.scale * factor));
+      const wx = (sx - this.tx) / this.scale;
+      const wy = (sy - this.ty) / this.scale;
+      this.scale = newScale;
+      this.tx = sx - wx * newScale;
+      this.ty = sy - wy * newScale;
+      this.draw();
+    }
+
+    w2s(wx, wy) {
+      return [wx * this.scale + this.tx, wy * this.scale + this.ty];
+    }
+
+    _hitTest(sx, sy) {
+      let best = null;
+      let bestD2 = 16 * 16;
+
+      // Test spawn points first
+      const spawns = this.detail.sp || [];
+      for (let i = 0; i < spawns.length; i++) {
+        const s = spawns[i];
+        if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
+        const [px, py] = this.w2s(s[1], s[3]);
+        const d2 = (px - sx) ** 2 + (py - sy) ** 2;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          best = { kind: "spawn", idx: i, data: s };
+        }
+      }
+
+      // Test portals
+      if (this.layers.portals) {
+        const portals = this.detail.p || [];
+        for (let i = 0; i < portals.length; i++) {
+          const p = portals[i];
+          const [px, py] = this.w2s(p[0], p[1]);
+          const d2 = (px - sx) ** 2 + (py - sy) ** 2;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = { kind: "portal", idx: i, data: p };
+          }
+        }
+      }
+      return best;
+    }
+
+    _updateInfoBar(hit) {
+      if (!hit) {
+        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>圆点/菱形</b>查看精确坐标与巡逻范围；点击下方图例可单独筛选某种怪物。</span>`;
+        return;
+      }
+      if (hit.kind === "spawn") {
+        const [mid, x, y, cy, rx0, rx1, fh, mt, hide] = hit.data;
+        const mb = mobById.get(mid);
+        const spanW = Math.abs(rx1 - rx0);
+        const col = this.mobColorMap.get(mid) || "#38bdf8";
+        this.infoBar.innerHTML = `
+          <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "怪物_" + mid)}</b> (点位 #${hit.idx + 1})</span>
+          <span>坐标 <b>(${x}, ${cy})</b></span>
+          <span>活动范围 <b>${rx0} ~ ${rx1}</b> (宽 ${spanW}px)</span>
+          <span>平台 #${fh} · ${esc(formatMobTime(mt))}${hide ? " · 初始隐藏" : ""}</span>
+        `;
+      } else if (hit.kind === "portal") {
+        const [px, py, pt, tm, pn, tLabel] = hit.data;
+        const targetMap = mapById.get(tm);
+        const jumpHtml = targetMap
+          ? `<button type="button" class="portal-jump-btn" data-jump-map="${tm}">前往该图点位 →</button>`
+          : "";
+        this.infoBar.innerHTML = `
+          <span>🚪 传送门 <b>${esc(pn || "出口")}</b> (${px}, ${py})</span>
+          <span>通往：<b>${esc(tLabel || (tm !== 999999999 ? "地图 " + tm : "同图/脚本传送"))}</b></span>
+          ${jumpHtml}
+        `;
+      }
+    }
+
+    _bindEvents() {
+      let dragging = false;
+      let moved = false;
+      let lastX = 0, lastY = 0;
+      let pinchDist = 0;
+
+      const getLocal = (clientX, clientY) => {
+        const r = this.canvas.getBoundingClientRect();
+        return [clientX - r.left, clientY - r.top];
+      };
+
+      this.canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const [sx, sy] = getLocal(e.clientX, e.clientY);
+        this.zoomAt(e.deltaY < 0 ? 1.18 : 1 / 1.18, sx, sy);
+      }, { passive: false });
+
+      this.canvas.addEventListener("mousedown", (e) => {
+        dragging = true;
+        moved = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (!this.canvas.isConnected) return;
+        if (dragging) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+          this.tx += dx;
+          this.ty += dy;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          this.draw();
+        }
+      });
+
+      window.addEventListener("mouseup", () => { dragging = false; });
+
+      this.canvas.addEventListener("mousemove", (e) => {
+        if (dragging) return;
+        const [sx, sy] = getLocal(e.clientX, e.clientY);
+        const hit = this._hitTest(sx, sy);
+        if (hit !== this.hovered) {
+          this.hovered = hit;
+          this.canvas.style.cursor = hit ? "pointer" : "grab";
+          if (!this.selected) this._updateInfoBar(hit);
+          this.draw();
+        }
+      });
+
+      this.canvas.addEventListener("click", (e) => {
+        if (moved) return;
+        const [sx, sy] = getLocal(e.clientX, e.clientY);
+        const hit = this._hitTest(sx, sy);
+        this.selected = hit;
+        this._updateInfoBar(hit);
+        this.draw();
+      });
+
+      // Touch gestures (pan + pinch zoom)
+      this.canvas.addEventListener("touchstart", (e) => {
+        if (e.touches.length === 1) {
+          dragging = true;
+          moved = false;
+          lastX = e.touches[0].clientX;
+          lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          dragging = false;
+          pinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+        }
+      }, { passive: true });
+
+      this.canvas.addEventListener("touchmove", (e) => {
+        e.preventDefault();
+        if (e.touches.length === 1 && dragging) {
+          const dx = e.touches[0].clientX - lastX;
+          const dy = e.touches[0].clientY - lastY;
+          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+          this.tx += dx;
+          this.ty += dy;
+          lastX = e.touches[0].clientX;
+          lastY = e.touches[0].clientY;
+          this.draw();
+        } else if (e.touches.length === 2) {
+          const d = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          if (pinchDist > 0) {
+            const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const [sx, sy] = getLocal(mx, my);
+            this.zoomAt(d / pinchDist, sx, sy);
+          }
+          pinchDist = d;
+        }
+      }, { passive: false });
+
+      this.canvas.addEventListener("touchend", (e) => {
+        if (!moved && e.changedTouches.length === 1 && e.touches.length === 0) {
+          const [sx, sy] = getLocal(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+          const hit = this._hitTest(sx, sy);
+          this.selected = hit;
+          this._updateInfoBar(hit);
+          this.draw();
+        }
+        dragging = false;
+        pinchDist = 0;
+      });
+    }
+
+    draw() {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      // Dark tactical canvas background
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, this.cssW, this.cssH);
+
+      // Subtle background grid
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      const gStep = 36;
+      for (let gx = ((this.tx % gStep) + gStep) % gStep; gx < this.cssW; gx += gStep) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, this.cssH); ctx.stroke();
+      }
+      for (let gy = ((this.ty % gStep) + gStep) % gStep; gy < this.cssH; gy += gStep) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(this.cssW, gy); ctx.stroke();
+      }
+
+      // 1. Original MiniMap background overlay
+      if (this.layers.minimap && this.detail.mm && this.mmAtlasImg) {
+        const mm = this.detail.mm;
+        const sf = 1 << (mm.mag || 4);
+        const [x0, y0] = this.w2s(-mm.cx, -mm.cy);
+        const w = mm.iw * sf * this.scale;
+        const h = mm.ih * sf * this.scale;
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(this.mmAtlasImg, mm.x, mm.y, mm.iw, mm.ih, x0, y0, w, h);
+        ctx.restore();
+      }
+
+      // 2. Footholds & Ladders/Ropes
+      if (this.layers.foothold) {
+        ctx.lineCap = "round";
+        for (const f of this.detail.fh || []) {
+          const [x1, y1] = this.w2s(f[1], f[2]);
+          const [x2, y2] = this.w2s(f[3], f[4]);
+          const isWall = Math.abs(f[3] - f[1]) < 2;
+          ctx.strokeStyle = isWall ? "rgba(148, 163, 184, 0.25)" : "rgba(226, 232, 240, 0.62)";
+          ctx.lineWidth = isWall ? 1 : 2;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        // Ladders & ropes
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.85)";
+        ctx.lineWidth = 2;
+        for (const lr of this.detail.lr || []) {
+          const [lx, ly1] = this.w2s(lr[0], lr[1]);
+          const [, ly2] = this.w2s(lr[0], lr[2]);
+          ctx.beginPath();
+          ctx.moveTo(lx, ly1);
+          ctx.lineTo(lx, ly2);
+          ctx.stroke();
+        }
+      }
+
+      const activeHit = this.selected || this.hovered;
+
+      // 3. Patrol ranges (rx0 ~ rx1)
+      if (this.layers.range) {
+        const spawns = this.detail.sp || [];
+        for (let i = 0; i < spawns.length; i++) {
+          const s = spawns[i];
+          if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
+          const isFocus = activeHit && activeHit.kind === "spawn" && activeHit.idx === i;
+          const [x0, y] = this.w2s(s[4], s[3]);
+          const [x1] = this.w2s(s[5], s[3]);
+          const col = this.mobColorMap.get(s[0]) || "#38bdf8";
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = isFocus ? 0.95 : 0.34;
+          ctx.lineWidth = isFocus ? 4 : 2;
+          ctx.beginPath();
+          ctx.moveTo(x0, y);
+          ctx.lineTo(x1, y);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // 4. Portals
+      if (this.layers.portals) {
+        for (let i = 0; i < (this.detail.p || []).length; i++) {
+          const p = this.detail.p[i];
+          const [px, py] = this.w2s(p[0], p[1]);
+          const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === i;
+          ctx.save();
+          ctx.fillStyle = isFocus ? "#38bdf8" : "rgba(56, 189, 248, 0.85)";
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = isFocus ? 2.5 : 1.5;
+          ctx.beginPath();
+          ctx.arc(px, py - 4, isFocus ? 7 : 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 5. Spawn Points
+      const spawns = this.detail.sp || [];
+      for (let i = 0; i < spawns.length; i++) {
+        const s = spawns[i];
+        const mid = s[0];
+        if (this.filterMobId != null && mid !== this.filterMobId) continue;
+        const [px, py] = this.w2s(s[1], s[3]);
+        const mt = s[7];
+        const mb = mobById.get(mid);
+        const col = this.mobColorMap.get(mid) || "#ef4444";
+        const isFocus = activeHit && activeHit.kind === "spawn" && activeHit.idx === i;
+        const isBoss = mb && mb.b;
+
+        ctx.save();
+        if (isFocus) {
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(px, py, 12, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = col;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = isFocus ? 2.4 : 1.6;
+
+        if (isBoss) {
+          // Star/Larger marker for BOSS
+          const r = isFocus ? 9 : 7.5;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#fef08a";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (mt !== 0) {
+          // Diamond for timed / non-regular spawns
+          const r = isFocus ? 7.5 : 6;
+          ctx.beginPath();
+          ctx.moveTo(px, py - r);
+          ctx.lineTo(px + r, py);
+          ctx.lineTo(px, py + r);
+          ctx.lineTo(px - r, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Standard circle for regular spawn points
+          const r = isFocus ? 7 : 5.2;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // ==================== MODAL 2: MONSTER DETAIL DRAWER ====================
+  async function openMobModal(mobId) {
+    const m = mobById.get(Number(mobId));
+    if (!m) return;
+
+    closeAllModals(false);
+    const modal = $("#mobModal");
+    modal.classList.add("open");
+    document.body.style.overflow = "hidden";
+    history.replaceState(null, "", `#mob=${m.id}`);
+
+    $("#mobModalHead").innerHTML = `
+      ${renderSpriteHtml(m, "lg")}
+      <div style="min-width:0">
+        <h2 class="modal-title" id="mobModalTitle">${esc(m.n)}</h2>
+        <div class="modal-sub">
+          <span>Mob ID: <b>${m.id}</b></span>
+          <span>Lv.<b>${m.lv}</b></span>
+          ${m.b ? `<span class="badge b-boss">👑 BOSS</span>` : ""}
+          ${m.u ? `<span class="badge b-undead">✝ 不死系(吃治愈)</span>` : ""}
+          ${m.fa ? `<span class="badge b-danger">⚔️ 主动攻击</span>` : ""}
+          ${m.inv ? `<span class="badge b-imm">无敌</span>` : ""}
+          ${m.ona ? `<span class="badge b-danger">仅受普通攻击</span>` : ""}
+          ${m.fd ? `<span class="badge b-danger">固定掉血 ${m.fd}</span>` : ""}
+        </div>
+      </div>
+    `;
+
+    // 7-Element Matrix
+    const matrixHtml = ELEM_ORDER.map((code) => {
+      const em = ELEM_META[code];
+      const lv = m._el.map[code];
+      let cls = "st-norm", stText = "正常 100%";
+      if (lv === 3) { cls = "st-weak"; stText = "弱点 150%"; }
+      else if (lv === 2) { cls = "st-res"; stText = "抗性 50%"; }
+      else if (lv === 1) { cls = "st-imm"; stText = "免疫 0%"; }
+      return `
+        <div class="elem-cell ${cls}">
+          <div class="ec-ico">${em.icon}</div>
+          <div class="ec-nm">${em.name}</div>
+          <div class="ec-st">${stText}</div>
+        </div>
+      `;
+    }).join("");
+
+    // Combat stats grid
+    const stats = [
+      ["最大 HP", m.hp.toLocaleString("zh-CN")],
+      ["最大 MP", m.mp.toLocaleString("zh-CN")],
+      ["经验 EXP", m.exp.toLocaleString("zh-CN")],
+      ["EXP / HP 比", m.hp > 0 ? (m.exp / m.hp).toFixed(3) : "-"],
+      ["物理攻击", m.pa],
+      ["魔法攻击", m.ma],
+      ["物理防御", m.pdr ? `${m.pd} (减伤${m.pdr}%)` : m.pd],
+      ["魔法防御", m.mdr ? `${m.md} (减伤${m.mdr}%)` : m.md],
+      ["命中 / 回避", `${m.acc} / ${m.eva}`],
+      ["击退线 (KB)", m.kb.toLocaleString("zh-CN")],
+      ["移动 / 飞行", m.fspd ? `飞行 ${m.fspd}` : `${m.spd}`],
+      ["自然回复", m.hpr || m.mpr ? `HP+${m.hpr || 0} / MP+${m.mpr || 0}` : "无"],
+    ];
+    const kvHtml = stats.map(([k, v]) => `<div class="kv-item"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+    // Active Mob Skills
+    let skillsHtml = "";
+    if (m.sk && m.sk.length) {
+      const chips = m.sk.map(([sid, dur]) => {
+        const meta = MOB_SKILL_META[sid] || { name: `技能 #${sid}`, danger: false };
+        const durTxt = dur > 0 ? ` (${dur}s)` : "";
+        return `<span class="badge ${meta.danger ? "b-danger" : "b-reg"}">${meta.icon ? meta.icon + " " : ""}${esc(meta.name)}${durTxt}</span>`;
+      }).join("");
+      skillsHtml = `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">⚡ 怪物主动技能 (${m.sk.length})</div></div>
+          <div class="skill-chips">${chips}</div>
+        </div>
+      `;
+    }
+
+    // Revive / Phase Chain
+    let chainHtml = "";
+    const prevs = (m.rvp || []).map((id) => mobById.get(id)).filter(Boolean);
+    const nexts = (m.rv || []).map((id) => mobById.get(id)).filter(Boolean);
+    if (prevs.length || nexts.length) {
+      const prevBtns = prevs.map((pm) => `<button type="button" class="chain-btn" data-mob-id="${pm.id}">${renderSpriteHtml(pm, "sm")}<span>前阶段：${esc(pm.n)} (#${pm.id})</span></button>`).join("");
+      const nextBtns = nexts.map((nm) => `<button type="button" class="chain-btn" data-mob-id="${nm.id}">${renderSpriteHtml(nm, "sm")}<span>死亡召唤/变身：${esc(nm.n)} (#${nm.id})</span></button>`).join("");
+      chainHtml = `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">🔄 阶段演变 / 死亡召唤链</div></div>
+          <div class="chain-chips">${prevBtns}${nextBtns}</div>
+        </div>
+      `;
+    }
+
+    // Spawn Maps Table
+    let mapsHtml = "";
+    if (m.maps && m.maps.length) {
+      const mRows = m.maps.map(([mid, cnt]) => {
+        const mp = mapById.get(mid);
+        if (!mp) return "";
+        const cat = CAT_LABELS[mp.cat] || CAT_LABELS.normal;
+        return `
+          <tr data-jump-map="${mid}" data-hl-mob="${m.id}">
+            <td>
+              <span class="badge ${cat.cls}">${cat.text}</span>
+              <b style="margin-left:4px">${esc(mp.mn)}</b>
+              <div style="font-size:11px;color:#64748b;margin-top:2px">${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""} · ID ${mp.id}</div>
+            </td>
+            <td style="font-weight:800;color:#0f766e;white-space:nowrap">×${cnt} <small style="color:#64748b">/ 共${mp.tot}</small></td>
+            <td style="white-space:nowrap">×${mp.mr}</td>
+            <td style="color:#1d4ed8;font-weight:700;white-space:nowrap">看点位 →</td>
+          </tr>
+        `;
+      }).join("");
+      mapsHtml = `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">🗺️ 刷怪出没地图 (${m.maps.length} 张 · 点击直接高亮该怪点位)</div></div>
+          <div class="boss-table-wrap">
+            <table class="detail-table">
+              <thead><tr><th>地图名称</th><th>该怪点数</th><th>倍率</th><th>操作</th></tr></thead>
+              <tbody>${mRows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      mapsHtml = `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">🗺️ 刷怪出没地图</div></div>
+          <div style="font-size:12.5px;color:#64748b">该怪物未直接固定刷新在静态地图点位中（通常为远征/副本脚本召唤、BOSS 变身阶段或活动怪物）。</div>
+        </div>
+      `;
+    }
+
+    const body = $("#mobModalBody");
+    body.innerHTML = `
+      <div class="section-box">
+        <div class="sec-head">
+          <div class="sec-title">🔥 7 系元素弱点 / 抗性 / 免疫矩阵</div>
+          ${m.ea ? `<code style="font-size:11.5px;color:#64748b;background:#f1f5f9;padding:2px 6px;border-radius:5px">elemAttr: ${esc(m.ea)}</code>` : `<span style="font-size:11.5px;color:#94a3b8">全属性正常倍率</span>`}
+        </div>
+        <div class="elem-matrix">${matrixHtml}</div>
+      </div>
+
+      <div class="section-box">
+        <div class="sec-head"><div class="sec-title">📊 完整战斗数值面板</div></div>
+        <div class="kv-grid">${kvHtml}</div>
+      </div>
+
+      ${skillsHtml}
+      ${chainHtml}
+      ${mapsHtml}
+      <div id="mobBookSlot"></div>
+    `;
+
+    // Lazy-load MonsterBook intro & reference drops
+    if (m.hb) {
+      const slot = $("#mobBookSlot");
+      const book = await loadMobBook();
+      const entry = book[String(m.id)];
+      if (entry && slot.isConnected) {
+        const drops = (entry.rw || []).map((nm) => `<span class="drop-pill">${esc(nm)}</span>`).join("");
+        slot.innerHTML = `
+          <div class="section-box">
+            <div class="sec-head"><div class="sec-title">📖 怪物图鉴说明 & 客户端参考掉落</div></div>
+            ${entry.ep ? `<div class="book-ep">${esc(entry.ep)}</div>` : ""}
+            ${drops ? `<div class="drop-chips">${drops}</div>` : ""}
+          </div>
+        `;
+      }
+    }
+  }
+
+  function closeAllModals(clearHash = true) {
+    $("#mapModal").classList.remove("open");
+    $("#mobModal").classList.remove("open");
+    document.body.style.overflow = "";
+    activeMapViewer = null;
+    if (clearHash && location.hash) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  }
+
+  // ==================== NAVIGATION & VIEW SWITCH ====================
+  function switchTab(tab) {
+    state.tab = tab;
+    $$(".dtab, .mnav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    $$(".view").forEach((sec) => {
+      const on = sec.id === `view-${tab}`;
+      sec.hidden = !on;
+      sec.classList.toggle("active", on);
+    });
+
+    // Smart default search mode when entering monster-centric tabs (user can still toggle freely anytime)
+    if (tab === "mobs" || tab === "boss") {
+      state.searchMode = "mob";
+      state.selectedMobId = null;
+    } else if (tab === "maps" && !state.q.trim()) {
+      state.selectedMobId = null;
+    }
+    updateSearchUI();
+    renderCurrentView();
+  }
+
+  function renderCurrentView() {
+    if (!DATA) return;
+    if (state.tab === "maps") renderMapsView();
+    else if (state.tab === "mobs") renderMobsView();
+    else if (state.tab === "boss") { renderMobPickBar(); renderBossView(); }
+    else if (state.tab === "finder") renderFinderView();
+  }
+
+  // ==================== EVENT WIRING ====================
+  function bindEvents() {
+    // Search & dual mode switcher
+    let searchTimer = null;
+    const searchInput = $("#searchInput");
+    const searchClear = $("#searchClear");
+
+    const onSearchChange = (immediate = false) => {
+      state.q = searchInput.value;
+      if (!state.q.trim()) state.selectedMobId = null;
+      searchClear.classList.toggle("show", Boolean(state.q));
+      state.mapLimit = 36;
+      state.mobLimit = 48;
+      clearTimeout(searchTimer);
+      if (immediate) renderCurrentView();
+      else searchTimer = setTimeout(renderCurrentView, 70);
+    };
+
+    searchInput.addEventListener("input", () => onSearchChange(false));
+    searchInput.addEventListener("search", () => onSearchChange(true));
+
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      state.q = "";
+      state.selectedMobId = null;
+      searchClear.classList.remove("show");
+      renderCurrentView();
+      searchInput.focus();
+    });
+
+    $("#searchModeSwitch").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-smode]");
+      if (!btn) return;
+      setSearchMode(btn.dataset.smode);
+      searchInput.focus();
+    });
+
+    // Tab switchers & global click delegation
+    document.addEventListener("click", (e) => {
+      const pickMob = e.target.closest("[data-pick-mob]");
+      if (pickMob) {
+        const mid = Number(pickMob.dataset.pickMob);
+        state.selectedMobId = state.selectedMobId === mid ? null : mid;
+        state.mapLimit = 36;
+        renderCurrentView();
+        return;
+      }
+
+      const tabBtn = e.target.closest("[data-tab]");
+      if (tabBtn) {
+        switchTab(tabBtn.dataset.tab);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      // Close modal
+      const closeBtn = e.target.closest("[data-close]");
+      if (closeBtn) {
+        closeAllModals(true);
+        return;
+      }
+      if (e.target.classList.contains("modal-mask")) {
+        closeAllModals(true);
+        return;
+      }
+
+      // Jump map link inside mob cards/modals/portals
+      const jumpMap = e.target.closest("[data-jump-map]");
+      if (jumpMap) {
+        e.stopPropagation();
+        const mid = Number(jumpMap.dataset.jumpMap);
+        const hlMob = jumpMap.dataset.hlMob ? Number(jumpMap.dataset.hlMob) : null;
+        openMapModal(mid, hlMob);
+        return;
+      }
+
+      // Open mob modal
+      const mobTarget = e.target.closest("[data-mob-id]");
+      if (mobTarget) {
+        openMobModal(Number(mobTarget.dataset.mobId));
+        return;
+      }
+
+      // Open map modal (carrying optional highlight mob id when in "按怪物" search mode)
+      const mapTarget = e.target.closest("[data-map-id]");
+      if (mapTarget) {
+        const hlMob = mapTarget.dataset.hlMob ? Number(mapTarget.dataset.hlMob) : null;
+        openMapModal(Number(mapTarget.dataset.mapId), hlMob);
+        return;
+      }
+
+      // Map Canvas Viewer toolbar controls
+      const toggleBtn = e.target.closest("[data-toggle]");
+      if (toggleBtn && activeMapViewer) {
+        const k = toggleBtn.dataset.toggle;
+        activeMapViewer.layers[k] = !activeMapViewer.layers[k];
+        toggleBtn.classList.toggle("on", activeMapViewer.layers[k]);
+        activeMapViewer.draw();
+        return;
+      }
+
+      const zoomBtn = e.target.closest("[data-zoom]");
+      if (zoomBtn && activeMapViewer) {
+        const z = zoomBtn.dataset.zoom;
+        if (z === "in") activeMapViewer.zoomAt(1.3);
+        else if (z === "out") activeMapViewer.zoomAt(1 / 1.3);
+        else activeMapViewer.fitView();
+        return;
+      }
+
+      const legBtn = e.target.closest("[data-legend-mob]");
+      if (legBtn && activeMapViewer) {
+        const mid = Number(legBtn.dataset.legendMob);
+        activeMapViewer.filterMobId = activeMapViewer.filterMobId === mid ? null : mid;
+        activeMapViewer.selected = null;
+        updateLegendVisuals(activeMapViewer.filterMobId);
+        activeMapViewer.draw();
+        return;
+      }
+
+      // Boss group anchor jump
+      const anchorBtn = e.target.closest("[data-anchor]");
+      if (anchorBtn) {
+        const el = document.getElementById(`boss-grp-${anchorBtn.dataset.anchor}`);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+    });
+
+    // Map filters
+    $("#mapCatChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#mapCatChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.mapCat = btn.dataset.cat;
+      state.mapLimit = 36;
+      renderMapsView();
+    });
+
+    $("#mapWeakChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#mapWeakChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.mapWeak = btn.dataset.weak;
+      state.mapLimit = 36;
+      renderMapsView();
+    });
+
+    $("#mapRegionSelect").addEventListener("change", (e) => { state.mapRegion = e.target.value; state.mapLimit = 36; renderMapsView(); });
+    $("#mapLevelSelect").addEventListener("change", (e) => { state.mapLevel = e.target.value; state.mapLimit = 36; renderMapsView(); });
+    $("#mapSortSelect").addEventListener("change", (e) => { state.mapSort = e.target.value; state.mapLimit = 36; renderMapsView(); });
+    $("#mapAvoidResist").addEventListener("change", (e) => { state.mapAvoidResist = e.target.checked; state.mapLimit = 36; renderMapsView(); });
+
+    $("#mapResetBtn").addEventListener("click", () => {
+      state.mapCat = "recommended";
+      state.mapWeak = "";
+      state.mapRegion = "";
+      state.mapLevel = "";
+      state.mapSort = "default";
+      state.mapAvoidResist = false;
+      state.mapLimit = 36;
+      $$("#mapCatChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.cat === "recommended"));
+      $$("#mapWeakChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.weak === ""));
+      $("#mapRegionSelect").value = "";
+      $("#mapLevelSelect").value = "";
+      $("#mapSortSelect").value = "default";
+      $("#mapAvoidResist").checked = false;
+      renderMapsView();
+    });
+
+    $("#mapsMoreBtn").addEventListener("click", () => {
+      state.mapLimit += 36;
+      renderMapsView();
+    });
+
+    // Mob filters
+    $("#mobWeakChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#mobWeakChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.mobWeak = btn.dataset.weak;
+      state.mobLimit = 48;
+      renderMobsView();
+    });
+
+    $("#mobTraitChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#mobTraitChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.mobTrait = btn.dataset.trait;
+      state.mobLimit = 48;
+      renderMobsView();
+    });
+
+    $("#mobLevelSelect").addEventListener("change", (e) => { state.mobLevel = e.target.value; state.mobLimit = 48; renderMobsView(); });
+    $("#mobSortSelect").addEventListener("change", (e) => { state.mobSort = e.target.value; state.mobLimit = 48; renderMobsView(); });
+    $("#mobOnlyField").addEventListener("change", (e) => { state.mobOnlyField = e.target.checked; state.mobLimit = 48; renderMobsView(); });
+
+    $("#mobResetBtn").addEventListener("click", () => {
+      state.mobWeak = "";
+      state.mobTrait = "";
+      state.mobLevel = "";
+      state.mobSort = "lv_asc";
+      state.mobOnlyField = true;
+      state.mobLimit = 48;
+      $$("#mobWeakChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.weak === ""));
+      $$("#mobTraitChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.trait === ""));
+      $("#mobLevelSelect").value = "";
+      $("#mobSortSelect").value = "lv_asc";
+      $("#mobOnlyField").checked = true;
+      renderMobsView();
+    });
+
+    $("#mobsMoreBtn").addEventListener("click", () => {
+      state.mobLimit += 48;
+      renderMobsView();
+    });
+
+    // Boss weakness chips
+    $("#bossWeakChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#bossWeakChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.bossWeak = btn.dataset.weak;
+      renderBossView();
+    });
+
+    // Finder controls
+    $("#jobPresets").addEventListener("click", (e) => {
+      const btn = e.target.closest(".preset-btn");
+      if (!btn) return;
+      $$("#jobPresets .preset-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.finderJob = btn.dataset.job;
+      renderFinderView();
+    });
+
+    const lvSlider = $("#finderLevelSlider");
+    const lvInput = $("#finderLevelInput");
+    lvSlider.addEventListener("input", () => {
+      lvInput.value = lvSlider.value;
+      state.finderLevel = Number(lvSlider.value);
+      renderFinderView();
+    });
+    lvInput.addEventListener("input", () => {
+      const v = Math.max(1, Math.min(200, Number(lvInput.value) || 1));
+      lvSlider.value = String(v);
+      state.finderLevel = v;
+      renderFinderView();
+    });
+    $("#finderRangeSelect").addEventListener("change", (e) => { state.finderRange = Number(e.target.value); renderFinderView(); });
+    $("#finderAvoidResist").addEventListener("change", (e) => { state.finderAvoidResist = e.target.checked; renderFinderView(); });
+    $("#finderIncludeCustom").addEventListener("change", (e) => { state.finderIncludeCustom = e.target.checked; renderFinderView(); });
+    $("#finderNoImmSkill").addEventListener("change", (e) => { state.finderNoImmSkill = e.target.checked; renderFinderView(); });
+
+    // ESC key & resize
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllModals(true);
+    });
+    window.addEventListener("resize", () => {
+      if (activeMapViewer) {
+        activeMapViewer._resize();
+        activeMapViewer.draw();
+      }
+    });
+  }
+
+  function handleInitialHash() {
+    const h = location.hash || "";
+    const mMap = h.match(/^#map=(\d+)/);
+    if (mMap) {
+      openMapModal(Number(mMap[1]));
+      return;
+    }
+    const mMob = h.match(/^#mob=(\d+)/);
+    if (mMob) {
+      openMobModal(Number(mMob[1]));
+    }
+  }
+
+  // ==================== BOOT ====================
+  async function boot() {
+    bindEvents();
+    try {
+      const res = await fetch("data/index.json");
+      if (!res.ok) throw new Error(`HTTP ${res.status} 加载 data/index.json 失败`);
+      const raw = await res.json();
+      prepareData(raw);
+      $("#loadingBox").hidden = true;
+      switchTab("maps");
+      handleInitialHash();
+    } catch (err) {
+      $("#loadingBox").innerHTML = `
+        <div style="color:#dc2626;font-weight:700;margin-bottom:6px">数据加载失败</div>
+        <div style="font-size:12.5px;color:#64748b">${esc(err.message)}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:8px">如在本地查看，请运行 <code>启动本地预览.bat</code> 打开（浏览器安全策略禁止 file:// 直接读取 JSON）。</div>
+      `;
+    }
+  }
+
+  boot();
+})();

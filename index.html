@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1E3A5F" />
+  <meta name="description" content="MapleSchool 冒险岛刷怪地图点位可视化、刷新数量统计、怪物弱点抗性免疫与BOSS弱点速查图鉴" />
+  <meta property="og:title" content="冒险岛刷怪地图与怪物图鉴 · MapleSchool" />
+  <meta property="og:description" content="刷怪点位交互式地图 · 刷新数量与分层分布 · 怪物弱点/抗性/免疫/技能 · BOSS弱点速查 · 职业找图推荐" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <title>冒险岛刷怪地图与怪物图鉴 · MapleSchool</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- Hero Header -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="hero-top">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">🍁</div>
+          <div>
+            <div class="brand-title-row">
+              <h1>冒险岛刷怪地图与怪物图鉴</h1>
+              <span class="server-tag" id="serverTag">MapleSchool</span>
+            </div>
+            <div class="brand-sub" id="heroSub">正在加载客户端解包数据...</div>
+          </div>
+        </div>
+        <div class="hero-meta" id="heroMeta"></div>
+      </div>
+
+      <div class="hero-badges" id="heroBadges"></div>
+
+      <div class="notice-bar">
+        <span>📌 <b>数据来源：</b>直采自当前客户端 <code>Data/</code>（含私服特色图与 BOSS 弱点修改）。点任意地图可交互查看<b>原版小地图 + 刷怪坐标点位 + 活动区间</b>，点怪物可查<b>7系弱点/抗性/免疫与全部出没地图</b>。</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Sticky Search & Desktop Navigation Dock -->
+  <div class="dock">
+    <div class="dock-inner">
+      <div class="search-row">
+        <div class="search-mode-switch" id="searchModeSwitch" role="tablist" aria-label="搜索模式">
+          <button type="button" class="sm-btn active" data-smode="map" role="tab" aria-selected="true">🗺️ 按地图</button>
+          <button type="button" class="sm-btn" data-smode="mob" role="tab" aria-selected="false">👾 按怪物</button>
+        </div>
+
+        <div class="search-box">
+          <span class="s-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            autocomplete="off"
+            placeholder="按地图名、街道、大区或地图 ID 搜索（如：蚂蚁广场 / 神木村 / 浅谷 / 240040511）"
+          />
+          <button type="button" class="search-clear" id="searchClear" aria-label="清空搜索">×</button>
+        </div>
+
+        <nav class="desktop-tabs" id="desktopTabs" aria-label="功能切换">
+          <button type="button" class="dtab active" data-tab="maps">🗺️ 刷怪地图</button>
+          <button type="button" class="dtab" data-tab="mobs">👾 怪物图鉴</button>
+          <button type="button" class="dtab" data-tab="boss">👑 BOSS弱点</button>
+          <button type="button" class="dtab" data-tab="finder">🧭 职业找图</button>
+        </nav>
+      </div>
+
+      <!-- Matched Monster Quick-Pick Bar (shown in "按怪物" search mode) -->
+      <div class="mob-pick-bar" id="mobPickBar" hidden></div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="container">
+    <!-- Loading State -->
+    <div class="loading-box" id="loadingBox">
+      <div class="spinner"></div>
+      <div class="loading-text">正在加载全服地图与怪物索引...</div>
+    </div>
+
+    <!-- TAB 1: Hunting Maps -->
+    <section class="view active" id="view-maps" hidden>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">分类</span>
+          <div class="chip-scroll" id="mapCatChips">
+            <button type="button" class="chip active" data-cat="recommended">推荐刷怪图</button>
+            <button type="button" class="chip" data-cat="normal">常规野外</button>
+            <button type="button" class="chip" data-cat="hidden">隐藏 / 迷你地城</button>
+            <button type="button" class="chip chip-custom" data-cat="custom">✨ 私服特色</button>
+            <button type="button" class="chip" data-cat="boss">👑 BOSS图</button>
+            <button type="button" class="chip" data-cat="event">副本 / 活动图</button>
+            <button type="button" class="chip" data-cat="all">全部地图</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <span class="filter-label">克制</span>
+          <div class="chip-scroll" id="mapWeakChips">
+            <button type="button" class="chip active" data-weak="">不限属性</button>
+            <button type="button" class="chip el-chip-F" data-weak="F">🔥 弱火</button>
+            <button type="button" class="chip el-chip-I" data-weak="I">❄️ 弱冰</button>
+            <button type="button" class="chip el-chip-L" data-weak="L">⚡ 弱电</button>
+            <button type="button" class="chip el-chip-S" data-weak="S">☠️ 弱毒</button>
+            <button type="button" class="chip el-chip-H" data-weak="H">✨ 弱圣</button>
+            <button type="button" class="chip el-chip-U" data-weak="U">✝ 不死(吃治愈)</button>
+          </div>
+        </div>
+
+        <div class="filter-controls">
+          <select id="mapRegionSelect" class="ctrl-select" aria-label="按地区筛选">
+            <option value="">全部大区</option>
+          </select>
+          <select id="mapLevelSelect" class="ctrl-select" aria-label="按等级筛选">
+            <option value="">全部等级</option>
+            <option value="1-30">Lv.1 ~ 30</option>
+            <option value="31-60">Lv.31 ~ 60</option>
+            <option value="61-90">Lv.61 ~ 90</option>
+            <option value="91-120">Lv.91 ~ 120</option>
+            <option value="121-150">Lv.121 ~ 150</option>
+            <option value="151-999">Lv.151+</option>
+          </select>
+          <select id="mapSortSelect" class="ctrl-select" aria-label="排序方式">
+            <option value="default">排序：综合推荐</option>
+            <option value="spawns_desc">排序：总刷怪点↓</option>
+            <option value="reg_desc">排序：常规刷怪点↓</option>
+            <option value="lv_asc">排序：怪物等级↑</option>
+            <option value="lv_desc">排序：怪物等级↓</option>
+            <option value="exp_desc">排序：平均单怪EXP↓</option>
+            <option value="total_exp_desc">排序：单轮总EXP估算↓</option>
+          </select>
+          <label class="ctrl-check" id="mapAvoidWrap" title="勾选后排除图内存在对应属性抗性/免疫怪的地图">
+            <input type="checkbox" id="mapAvoidResist" />
+            <span>避开抗性/免疫</span>
+          </label>
+          <button type="button" class="btn-reset" id="mapResetBtn">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div class="result-count" id="mapResultCount"></div>
+        <div class="result-tip">点击卡片查看交互式刷怪点位图</div>
+      </div>
+
+      <div class="cards-grid maps-grid" id="mapsGrid"></div>
+      <div class="load-more-wrap" id="mapsMoreWrap" hidden>
+        <button type="button" class="btn-more" id="mapsMoreBtn">加载更多地图</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: Monster Codex -->
+    <section class="view" id="view-mobs" hidden>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">弱点</span>
+          <div class="chip-scroll" id="mobWeakChips">
+            <button type="button" class="chip active" data-weak="">不限</button>
+            <button type="button" class="chip el-chip-F" data-weak="F">🔥 弱火</button>
+            <button type="button" class="chip el-chip-I" data-weak="I">❄️ 弱冰</button>
+            <button type="button" class="chip el-chip-L" data-weak="L">⚡ 弱电</button>
+            <button type="button" class="chip el-chip-S" data-weak="S">☠️ 弱毒</button>
+            <button type="button" class="chip el-chip-H" data-weak="H">✨ 弱圣</button>
+            <button type="button" class="chip el-chip-P" data-weak="P">⚔️ 弱物</button>
+            <button type="button" class="chip el-chip-D" data-weak="D">🌑 弱暗</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <span class="filter-label">特性</span>
+          <div class="chip-scroll" id="mobTraitChips">
+            <button type="button" class="chip active" data-trait="">全部怪物</button>
+            <button type="button" class="chip" data-trait="undead">✝ 不死系</button>
+            <button type="button" class="chip" data-trait="boss">👑 BOSS</button>
+            <button type="button" class="chip" data-trait="has_immune">🚫 有元素免疫</button>
+            <button type="button" class="chip" data-trait="has_resist">🛡️ 有元素抗性</button>
+            <button type="button" class="chip" data-trait="phy_imm">🛡️ 物免技能</button>
+            <button type="button" class="chip" data-trait="mag_imm">🔮 魔免技能</button>
+            <button type="button" class="chip" data-trait="reflect">💥 反伤技能</button>
+            <button type="button" class="chip" data-trait="special_dmg">🔒 固定伤/仅普攻/无敌</button>
+          </div>
+        </div>
+
+        <div class="filter-controls">
+          <select id="mobLevelSelect" class="ctrl-select" aria-label="怪物等级筛选">
+            <option value="">全部等级</option>
+            <option value="1-30">Lv.1 ~ 30</option>
+            <option value="31-60">Lv.31 ~ 60</option>
+            <option value="61-90">Lv.61 ~ 90</option>
+            <option value="91-120">Lv.91 ~ 120</option>
+            <option value="121-160">Lv.121 ~ 160</option>
+            <option value="161-999">Lv.161+</option>
+          </select>
+          <select id="mobSortSelect" class="ctrl-select" aria-label="怪物排序">
+            <option value="lv_asc">排序：等级↑</option>
+            <option value="lv_desc">排序：等级↓</option>
+            <option value="exp_desc">排序：EXP↓</option>
+            <option value="hp_desc">排序：HP↓</option>
+            <option value="ratio_desc">排序：EXP/HP 性价比↓</option>
+            <option value="maps_desc">排序：野外刷图数↓</option>
+          </select>
+          <label class="ctrl-check">
+            <input type="checkbox" id="mobOnlyField" checked />
+            <span>仅看野外可刷怪</span>
+          </label>
+          <button type="button" class="btn-reset" id="mobResetBtn">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div class="result-count" id="mobResultCount"></div>
+        <div class="result-tip">点击怪物查看完整7系属性与全部刷怪图</div>
+      </div>
+
+      <div class="cards-grid mobs-grid" id="mobsGrid"></div>
+      <div class="load-more-wrap" id="mobsMoreWrap" hidden>
+        <button type="button" class="btn-more" id="mobsMoreBtn">加载更多怪物</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: BOSS Weakness Quick Reference -->
+    <section class="view" id="view-boss" hidden>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">弱点</span>
+          <div class="chip-scroll" id="bossWeakChips">
+            <button type="button" class="chip active" data-weak="">全部 BOSS</button>
+            <button type="button" class="chip el-chip-F" data-weak="F">🔥 弱火</button>
+            <button type="button" class="chip el-chip-I" data-weak="I">❄️ 弱冰</button>
+            <button type="button" class="chip el-chip-L" data-weak="L">⚡ 弱电</button>
+            <button type="button" class="chip el-chip-S" data-weak="S">☠️ 弱毒</button>
+            <button type="button" class="chip el-chip-H" data-weak="H">✨ 弱圣</button>
+          </div>
+        </div>
+        <div class="filter-row">
+          <span class="filter-label">系列</span>
+          <div class="chip-scroll" id="bossGroupAnchors"></div>
+        </div>
+      </div>
+
+      <div class="boss-groups" id="bossGroups"></div>
+    </section>
+
+    <!-- TAB 4: Class & Level Smart Map Finder -->
+    <section class="view" id="view-finder" hidden>
+      <div class="finder-panel">
+        <div class="finder-head">
+          <h2>🧭 职业属性 & 等级智能找图助手</h2>
+          <p>选择你的职业属性与当前等级，自动筛选克制弱点、避开免疫/抗性、刷怪点密集的高效练级地图。</p>
+        </div>
+
+        <div class="preset-grid" id="jobPresets">
+          <button type="button" class="preset-btn active" data-job="il">
+            <span class="p-ico">❄️⚡</span>
+            <span class="p-name">冰雷法师</span>
+            <span class="p-desc">弱冰 / 弱电</span>
+          </button>
+          <button type="button" class="preset-btn" data-job="fp">
+            <span class="p-ico">🔥☠️</span>
+            <span class="p-name">火毒法师</span>
+            <span class="p-desc">弱火 / 弱毒</span>
+          </button>
+          <button type="button" class="preset-btn" data-job="bishop">
+            <span class="p-ico">✨✝</span>
+            <span class="p-name">主教 / 祭司</span>
+            <span class="p-desc">弱圣 / 不死系</span>
+          </button>
+          <button type="button" class="preset-btn" data-job="paladin">
+            <span class="p-ico">🛡️✨</span>
+            <span class="p-name">圣骑士</span>
+            <span class="p-desc">火/冰/电/圣全克制</span>
+          </button>
+          <button type="button" class="preset-btn" data-job="phys">
+            <span class="p-ico">⚔️💥</span>
+            <span class="p-name">物理职业</span>
+            <span class="p-desc">高密集 / 避物免</span>
+          </button>
+        </div>
+
+        <div class="finder-sliders">
+          <div class="slider-box">
+            <div class="slider-label-row">
+              <span>当前角色等级：</span>
+              <div class="lv-input-wrap">
+                <input type="number" id="finderLevelInput" min="1" max="200" value="70" />
+                <span>级</span>
+              </div>
+            </div>
+            <input type="range" id="finderLevelSlider" min="1" max="200" value="70" />
+            <div class="slider-ticks">
+              <span>1</span><span>50</span><span>100</span><span>150</span><span>200</span>
+            </div>
+          </div>
+
+          <div class="finder-options">
+            <label class="ctrl-check">
+              <span>等级跨度</span>
+              <select id="finderRangeSelect" class="ctrl-select mini">
+                <option value="8">±8 级</option>
+                <option value="15" selected>-10 ~ +15 级</option>
+                <option value="25">-15 ~ +25 级</option>
+                <option value="999">不限等级</option>
+              </select>
+            </label>
+            <label class="ctrl-check">
+              <input type="checkbox" id="finderAvoidResist" checked />
+              <span>避开抗性 / 免疫图</span>
+            </label>
+            <label class="ctrl-check">
+              <input type="checkbox" id="finderIncludeCustom" checked />
+              <span>包含隐藏 & 私服特色图</span>
+            </label>
+            <label class="ctrl-check">
+              <input type="checkbox" id="finderNoImmSkill" />
+              <span>排除物免/魔免/反伤怪</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div class="result-count" id="finderResultCount"></div>
+        <div class="result-tip">按「克制比例 × 刷怪密度 × 经验效率」综合排序</div>
+      </div>
+
+      <div class="cards-grid maps-grid" id="finderGrid"></div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" id="mobileTabs" aria-label="移动端底部导航">
+    <button type="button" class="mnav-btn active" data-tab="maps">
+      <span class="ico">🗺️</span>
+      <span>刷怪地图</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="mobs">
+      <span class="ico">👾</span>
+      <span>怪物图鉴</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="boss">
+      <span class="ico">👑</span>
+      <span>BOSS弱点</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="finder">
+      <span class="ico">🧭</span>
+      <span>职业找图</span>
+    </button>
+  </nav>
+
+  <!-- MODAL 1: Map Detail & Interactive Spawn Map Viewer -->
+  <div class="modal-mask" id="mapModal" role="dialog" aria-modal="true" aria-labelledby="mapModalTitle">
+    <div class="modal-sheet modal-wide">
+      <div class="modal-head">
+        <div class="modal-head-info">
+          <h2 class="modal-title" id="mapModalTitle">地图详情</h2>
+          <div class="modal-sub" id="mapModalSub"></div>
+        </div>
+        <button type="button" class="modal-close" data-close="mapModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="mapModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Monster Detail Drawer -->
+  <div class="modal-mask" id="mobModal" role="dialog" aria-modal="true" aria-labelledby="mobModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-head-mob" id="mobModalHead"></div>
+        <button type="button" class="modal-close" data-close="mobModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="mobModalBody"></div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
