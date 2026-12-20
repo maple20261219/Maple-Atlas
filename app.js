@@ -1075,7 +1075,7 @@
     // Compute Vertical Layer Distribution
     const layerHtml = buildLayerDistributionHtml(detail.sp);
 
-    // Build Legend pills
+    // Build Legend pills (with color dot + pixel sprite)
     const legendHtml = mp.mobs.map(([mid, cnt]) => {
       const mb = mobById.get(mid);
       const col = mobColorMap.get(mid);
@@ -1083,6 +1083,7 @@
       return `
         <button type="button" class="legend-pill${isHl ? " active" : ""}" data-legend-mob="${mid}">
           <span class="legend-dot" style="background:${col}"></span>
+          ${renderSpriteHtml(mb, "xs")}
           <span>${esc(mb ? mb.n : "怪物_" + mid)} ×${cnt}</span>
         </button>
       `;
@@ -1129,6 +1130,7 @@
         </div>
         <div class="viewer-toolbar">
           <div class="viewer-toggles">
+            <button type="button" class="vbtn on" data-toggle="sprites">👾 怪物图</button>
             ${detail.mm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
             <button type="button" class="vbtn on" data-toggle="foothold">📐 地形线</button>
             <button type="button" class="vbtn on" data-toggle="range">↔️ 巡逻区间</button>
@@ -1141,7 +1143,7 @@
           </div>
         </div>
         <div class="spawn-info-bar" id="spawnInfoBar">
-          <span>💡 悬停或点击图中任意<b>圆点/菱形</b>查看精确坐标与巡逻范围；点击下方图例可单独筛选某种怪物。</span>
+          <span>💡 悬停或点击图中任意<b>怪物/点位</b>查看精确坐标与巡逻范围；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>
         </div>
         <div class="canvas-frame" id="canvasFrame">
           <canvas id="mapCanvas"></canvas>
@@ -1259,13 +1261,14 @@
       this.mobColorMap = mobColorMap;
       this.filterMobId = initialFilterMobId;
 
-      this.layers = { minimap: Boolean(detail.mm), foothold: true, range: true, portals: true };
+      this.layers = { sprites: true, minimap: Boolean(detail.mm), foothold: true, range: true, portals: true };
       this.scale = 1;
       this.tx = 0;
       this.ty = 0;
       this.hovered = null;
       this.selected = null;
       this.mmAtlasImg = null;
+      this.mobAtlasImgs = new Map();
 
       this.bounds = this._computeBounds();
       this._resize();
@@ -1280,6 +1283,37 @@
           this.draw();
         });
       }
+
+      // Preload only the mob sprite atlases used by monsters in this map
+      const neededAtlases = new Set();
+      for (const [mid] of mapObj.mobs || []) {
+        const mb = mobById.get(mid);
+        if (mb && mb.sp) neededAtlases.add(mb.sp[0]);
+      }
+      for (const aIdx of neededAtlases) {
+        const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
+        if (!atlasEntry) continue;
+        const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+        loadImageCached(url).then((img) => {
+          if (img) {
+            this.mobAtlasImgs.set(aIdx, img);
+            this.draw();
+          }
+        });
+      }
+    }
+
+    _getSpriteDrawSize(mb, isFocus = false) {
+      if (!mb || !mb.sp) return null;
+      const [, , , sw, sh] = mb.sp;
+      const dense = (this.detail.sp || []).length >= 70;
+      const minBox = dense ? 20 : 25;
+      const maxBox = mb.b ? 62 : 48;
+      let target = Math.max(minBox, Math.min(maxBox, Math.round(78 * this.scale)));
+      if (mb.b) target = Math.round(target * 1.25);
+      if (isFocus) target = Math.round(target * 1.28);
+      const sc = Math.min(target / sw, target / sh, 1.35);
+      return [Math.max(10, Math.round(sw * sc)), Math.max(10, Math.round(sh * sc))];
     }
 
     _computeBounds() {
@@ -1353,15 +1387,29 @@
 
     _hitTest(sx, sy) {
       let best = null;
-      let bestD2 = 16 * 16;
+      let bestD2 = 18 * 18;
 
-      // Test spawn points first
+      // Test spawn points (covering both foot anchor and rendered monster sprite box)
       const spawns = this.detail.sp || [];
       for (let i = 0; i < spawns.length; i++) {
         const s = spawns[i];
         if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
         const [px, py] = this.w2s(s[1], s[3]);
-        const d2 = (px - sx) ** 2 + (py - sy) ** 2;
+        let d2 = (px - sx) ** 2 + (py - sy) ** 2;
+        if (this.layers.sprites) {
+          const mb = mobById.get(s[0]);
+          const sz = this._getSpriteDrawSize(mb, false);
+          if (sz) {
+            const [dw, dh] = sz;
+            const left = px - dw / 2 - 2;
+            const top = py - dh - 4;
+            if (sx >= left && sx <= left + dw + 4 && sy >= top && sy <= py + 5) {
+              const cx = px;
+              const cy = py - dh / 2;
+              d2 = Math.min(d2, (cx - sx) ** 2 + (cy - sy) ** 2);
+            }
+          }
+        }
         if (d2 < bestD2) {
           bestD2 = d2;
           best = { kind: "spawn", idx: i, data: s };
@@ -1386,7 +1434,7 @@
 
     _updateInfoBar(hit) {
       if (!hit) {
-        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>圆点/菱形</b>查看精确坐标与巡逻范围；点击下方图例可单独筛选某种怪物。</span>`;
+        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>怪物/点位</b>查看精确坐标与巡逻范围；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>`;
         return;
       }
       if (hit.kind === "spawn") {
@@ -1632,63 +1680,134 @@
         }
       }
 
-      // 5. Spawn Points
+      // 5. Spawn Points (draw regular points first, then focused point on top)
       const spawns = this.detail.sp || [];
-      for (let i = 0; i < spawns.length; i++) {
+      const drawSpawnItem = (i, isFocus) => {
         const s = spawns[i];
         const mid = s[0];
-        if (this.filterMobId != null && mid !== this.filterMobId) continue;
         const [px, py] = this.w2s(s[1], s[3]);
         const mt = s[7];
         const mb = mobById.get(mid);
         const col = this.mobColorMap.get(mid) || "#ef4444";
-        const isFocus = activeHit && activeHit.kind === "spawn" && activeHit.idx === i;
         const isBoss = mb && mb.b;
+        const spInfo = mb && mb.sp;
+        const atlasImg = spInfo ? this.mobAtlasImgs.get(spInfo[0]) : null;
+        const useSprite = this.layers.sprites && Boolean(spInfo && atlasImg);
 
         ctx.save();
-        if (isFocus) {
-          ctx.strokeStyle = "#fde047";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(px, py, 12, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        if (useSprite) {
+          const [, sx, sy, sw, sh] = spInfo;
+          const [dw, dh] = this._getSpriteDrawSize(mb, isFocus);
+          const drawX = Math.round(px - dw / 2);
+          const drawY = Math.round(py - dh - 2);
 
-        ctx.fillStyle = col;
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = isFocus ? 2.4 : 1.6;
+          // Colored ground anchor dot showing exact (x, cy) foothold coordinate
+          if (isFocus) {
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(px, py, 9, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = col;
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.4;
+          if (mt !== 0 && !isBoss) {
+            const r = isFocus ? 5 : 3.8;
+            ctx.beginPath();
+            ctx.moveTo(px, py - r);
+            ctx.lineTo(px + r, py);
+            ctx.lineTo(px, py + r);
+            ctx.lineTo(px - r, py);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(px, py, isFocus ? 4.5 : 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
 
-        if (isBoss) {
-          // Star/Larger marker for BOSS
-          const r = isFocus ? 9 : 7.5;
-          ctx.beginPath();
-          ctx.arc(px, py, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = "#fef08a";
-          ctx.beginPath();
-          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (mt !== 0) {
-          // Diamond for timed / non-regular spawns
-          const r = isFocus ? 7.5 : 6;
-          ctx.beginPath();
-          ctx.moveTo(px, py - r);
-          ctx.lineTo(px + r, py);
-          ctx.lineTo(px, py + r);
-          ctx.lineTo(px - r, py);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          // Highlight halo behind focused or BOSS monster sprite
+          const strokeBox = (bx, by, bw, bh, br, fillCol, strokeCol, lw) => {
+            ctx.beginPath();
+            ctx.moveTo(bx + br, by);
+            ctx.arcTo(bx + bw, by, bx + bw, by + bh, br);
+            ctx.arcTo(bx + bw, by + bh, bx, by + bh, br);
+            ctx.arcTo(bx, by + bh, bx, by, br);
+            ctx.arcTo(bx, by, bx + bw, by, br);
+            ctx.closePath();
+            if (fillCol) { ctx.fillStyle = fillCol; ctx.fill(); }
+            if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = lw; ctx.stroke(); }
+          };
+          if (isFocus) {
+            strokeBox(drawX - 3, drawY - 3, dw + 6, dh + 6, 7, "rgba(253, 224, 71, 0.22)", "#fde047", 1.8);
+          } else if (isBoss) {
+            strokeBox(drawX - 2, drawY - 2, dw + 4, dh + 4, 6, null, "rgba(251, 191, 36, 0.85)", 1.4);
+          }
+
+          // Subtle drop shadow so pixel art pops cleanly over dark minimap
+          ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+          ctx.shadowBlur = isFocus ? 8 : 4;
+          ctx.shadowOffsetY = 1;
+          ctx.imageSmoothingEnabled = dw < sw * 0.75;
+          ctx.drawImage(atlasImg, sx, sy, sw, sh, drawX, drawY, dw, dh);
         } else {
-          // Standard circle for regular spawn points
-          const r = isFocus ? 7 : 5.2;
-          ctx.beginPath();
-          ctx.arc(px, py, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          if (isFocus) {
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(px, py, 12, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = col;
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = isFocus ? 2.4 : 1.6;
+
+          if (isBoss) {
+            const r = isFocus ? 9 : 7.5;
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fef08a";
+            ctx.beginPath();
+            ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (mt !== 0) {
+            const r = isFocus ? 7.5 : 6;
+            ctx.beginPath();
+            ctx.moveTo(px, py - r);
+            ctx.lineTo(px + r, py);
+            ctx.lineTo(px, py + r);
+            ctx.lineTo(px - r, py);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            const r = isFocus ? 7 : 5.2;
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
         ctx.restore();
+      };
+
+      let focusIdx = -1;
+      for (let i = 0; i < spawns.length; i++) {
+        if (this.filterMobId != null && spawns[i][0] !== this.filterMobId) continue;
+        if (activeHit && activeHit.kind === "spawn" && activeHit.idx === i) {
+          focusIdx = i;
+          continue;
+        }
+        drawSpawnItem(i, false);
+      }
+      if (focusIdx >= 0) {
+        drawSpawnItem(focusIdx, true);
       }
 
       ctx.restore();

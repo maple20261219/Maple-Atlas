@@ -1501,8 +1501,8 @@ button, input, select {
 .legend-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
+  gap: 5px;
+  padding: 3px 9px 3px 6px;
   border-radius: 999px;
   border: 1.5px solid var(--line);
   background: #f8fafc;
@@ -1511,6 +1511,12 @@ button, input, select {
   font-weight: 700;
   cursor: pointer;
   transition: all 0.14s;
+}
+
+.legend-pill .spr-box.xs {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .legend-pill:hover {
