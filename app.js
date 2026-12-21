@@ -914,58 +914,63 @@
   }
 
   // ==================== TAB 3: BOSS WEAKNESS TABLE ====================
+  function _buildBossRowHtml(m, alias) {
+    const weakHtml = m._el.weak.length
+      ? m._el.weak.map((c) => `<span class="badge b-weak-${c}">${ELEM_META[c].icon} ${ELEM_META[c].name}</span>`).join(" ")
+      : `<span style="color:#94a3b8">-</span>`;
+
+    const resHtml = m._el.res.length
+      ? m._el.res.map((c) => `<span class="badge b-res">${ELEM_META[c].name}</span>`).join(" ")
+      : `<span style="color:#cbd5e1">-</span>`;
+
+    const immHtml = m._el.imm.length
+      ? m._el.imm.map((c) => `<span class="badge b-imm">免${ELEM_META[c].name}</span>`).join(" ")
+      : `<span style="color:#cbd5e1">-</span>`;
+
+    const dangerSkills = [];
+    for (const [sid] of m.sk || []) {
+      const sm = MOB_SKILL_META[sid];
+      if (sm && sm.danger) {
+        dangerSkills.push(`<span class="badge b-danger">${sm.icon || "⚠️"} ${sm.name}</span>`);
+      }
+    }
+    if (m.u) dangerSkills.unshift(`<span class="badge b-undead">✝ 不死</span>`);
+
+    return `
+      <tr data-mob-id="${m.id}">
+        <td>
+          <div class="boss-cell-name">
+            ${renderSpriteHtml(m, "sm")}
+            <div>
+              <div class="nm">${esc(alias || m.n)}</div>
+              <div class="sub">Lv.${m.lv} · HP ${fmtNum(m.hp)}</div>
+            </div>
+          </div>
+        </td>
+        <td>${weakHtml}</td>
+        <td>${resHtml}</td>
+        <td>${immHtml}</td>
+        <td>${dangerSkills.slice(0, 4).join(" ") || `<span style="color:#cbd5e1">-</span>`}</td>
+      </tr>
+    `;
+  }
+
   function renderBossView() {
     const q = state.q.trim().toLowerCase();
     const wk = state.bossWeak;
     const container = $("#bossGroups");
     const blocks = [];
+    const shownIds = new Set();
 
     for (const grp of DATA.boss_presets || []) {
       const rows = [];
       for (const item of grp.mobs) {
         const m = mobById.get(item.id);
         if (!m) continue;
+        shownIds.add(m.id);
         if (wk && !m._el.weak.includes(wk)) continue;
         if (q && !(`${item.alias} ${m.n} ${grp.title}`).toLowerCase().includes(q)) continue;
-
-        const weakHtml = m._el.weak.length
-          ? m._el.weak.map((c) => `<span class="badge b-weak-${c}">${ELEM_META[c].icon} ${ELEM_META[c].name}</span>`).join(" ")
-          : `<span style="color:#94a3b8">-</span>`;
-
-        const resHtml = m._el.res.length
-          ? m._el.res.map((c) => `<span class="badge b-res">${ELEM_META[c].name}</span>`).join(" ")
-          : `<span style="color:#cbd5e1">-</span>`;
-
-        const immHtml = m._el.imm.length
-          ? m._el.imm.map((c) => `<span class="badge b-imm">免${ELEM_META[c].name}</span>`).join(" ")
-          : `<span style="color:#cbd5e1">-</span>`;
-
-        const dangerSkills = [];
-        for (const [sid] of m.sk || []) {
-          const sm = MOB_SKILL_META[sid];
-          if (sm && sm.danger) {
-            dangerSkills.push(`<span class="badge b-danger">${sm.icon || "⚠️"} ${sm.name}</span>`);
-          }
-        }
-        if (m.u) dangerSkills.unshift(`<span class="badge b-undead">✝ 不死</span>`);
-
-        rows.push(`
-          <tr data-mob-id="${m.id}">
-            <td>
-              <div class="boss-cell-name">
-                ${renderSpriteHtml(m, "sm")}
-                <div>
-                  <div class="nm">${esc(item.alias)}</div>
-                  <div class="sub">Lv.${m.lv} · HP ${fmtNum(m.hp)}</div>
-                </div>
-              </div>
-            </td>
-            <td>${weakHtml}</td>
-            <td>${resHtml}</td>
-            <td>${immHtml}</td>
-            <td>${dangerSkills.slice(0, 4).join(" ") || `<span style="color:#cbd5e1">-</span>`}</td>
-          </tr>
-        `);
+        rows.push(_buildBossRowHtml(m, item.alias));
       }
 
       if (rows.length) {
@@ -987,6 +992,43 @@
                   </tr>
                 </thead>
                 <tbody>${rows.join("")}</tbody>
+              </table>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    // Fallback: when user searches a BOSS name, also surface matching non-preset BOSSes from full DB
+    if (q) {
+      const extraRows = [];
+      const extraList = (DATA.mobs || [])
+        .filter((m) => m.b && !shownIds.has(m.id) && m.hp > 1 && m.lv > 1 && m.n.toLowerCase().includes(q))
+        .filter((m) => !wk || m._el.weak.includes(wk))
+        .sort((a, b) => (b.hp || 0) - (a.hp || 0))
+        .slice(0, 40);
+      for (const m of extraList) {
+        extraRows.push(_buildBossRowHtml(m, m.n));
+      }
+      if (extraRows.length) {
+        blocks.push(`
+          <div class="boss-group-card" id="boss-grp-other-search">
+            <div class="boss-group-head">
+              <h3 class="boss-group-title">其他匹配的 BOSS</h3>
+              <span class="badge b-boss">全服收录 · ${extraRows.length}项</span>
+            </div>
+            <div class="boss-table-wrap">
+              <table class="boss-table">
+                <thead>
+                  <tr>
+                    <th>BOSS / 部位</th>
+                    <th>弱点 (150%)</th>
+                    <th>抗性 (50%)</th>
+                    <th>免疫 (0%)</th>
+                    <th>核心威胁技能</th>
+                  </tr>
+                </thead>
+                <tbody>${extraRows.join("")}</tbody>
               </table>
             </div>
           </div>
