@@ -1049,13 +1049,28 @@
     ].join("");
 
     const body = $("#mapModalBody");
-    body.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载该地图的地形与刷怪点位坐标...</div></div>`;
+    body.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载该地图的地形与刷怪点位...</div></div>`;
+
+    // Kick off parallel preloads for minimap & monster sprite atlases BEFORE waiting on the JSON chunk
+    if (mp.mm && DATA.mm_atlases && DATA.mm_atlases[mp.mm[0]]) {
+      const mmEntry = DATA.mm_atlases[mp.mm[0]];
+      loadImageCached(Array.isArray(mmEntry) ? mmEntry[0] : mmEntry);
+    }
+    const preloadMobAtlases = new Set();
+    for (const [mid] of mp.mobs || []) {
+      const mb = mobById.get(mid);
+      if (mb && mb.sp) preloadMobAtlases.add(mb.sp[0]);
+    }
+    for (const aIdx of preloadMobAtlases) {
+      const e = DATA.mob_atlases && DATA.mob_atlases[aIdx];
+      if (e) loadImageCached(Array.isArray(e) ? e[0] : e);
+    }
 
     let detail = null;
     try {
       detail = await loadMapDetail(mp);
     } catch (e) {
-      body.innerHTML = `<div class="empty">地图点位分片加载失败：${esc(e.message)}<div style="margin-top:8px;font-size:12px">若为本地预览，请确认 <code>启动本地预览.bat</code> 服务仍在运行，然后重试。</div></div>`;
+      body.innerHTML = `<div class="empty">地图点位加载失败：${esc(e.message)}<div style="margin-top:8px;font-size:12px">请刷新重试或检查网络连接。</div></div>`;
       return;
     }
     if (!detail) {
@@ -1130,7 +1145,6 @@
             <button type="button" class="vbtn on" data-toggle="sprites">👾 怪物图</button>
             ${detail.mm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
             <button type="button" class="vbtn on" data-toggle="foothold">📐 地形线</button>
-            <button type="button" class="vbtn on" data-toggle="range">↔️ 巡逻区间</button>
             <button type="button" class="vbtn on" data-toggle="portals">🚪 传送门</button>
           </div>
           <div class="viewer-zoom">
@@ -1140,7 +1154,7 @@
           </div>
         </div>
         <div class="spawn-info-bar" id="spawnInfoBar">
-          <span>💡 悬停或点击图中任意<b>怪物/点位</b>查看精确坐标与巡逻范围；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>
+          <span>💡 悬停或点击图中任意<b>怪物/点位</b>查看坐标与刷新方式；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>
         </div>
         <div class="canvas-frame" id="canvasFrame">
           <canvas id="mapCanvas"></canvas>
@@ -1189,7 +1203,7 @@
 
   function buildLayerDistributionHtml(spawns) {
     if (!spawns || spawns.length === 0) return "";
-    const ys = spawns.map((s) => s[3]);
+    const ys = spawns.map((s) => s[2]);
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
     const span = maxY - minY;
@@ -1258,7 +1272,7 @@
       this.mobColorMap = mobColorMap;
       this.filterMobId = initialFilterMobId;
 
-      this.layers = { sprites: true, minimap: Boolean(detail.mm), foothold: true, range: true, portals: true };
+      this.layers = { sprites: true, minimap: Boolean(detail.mm), foothold: true, portals: true };
       this.scale = 1;
       this.tx = 0;
       this.ty = 0;
@@ -1322,15 +1336,11 @@
         if (y > maxY) maxY = y;
       };
       for (const s of this.detail.sp || []) {
-        addPt(s[1], s[3]);
-        if (s[4] !== 0 || s[5] !== 0) {
-          addPt(s[4], s[3]);
-          addPt(s[5], s[3]);
-        }
+        addPt(s[1], s[2]);
       }
       for (const f of this.detail.fh || []) {
-        addPt(f[1], f[2]);
-        addPt(f[3], f[4]);
+        addPt(f[0], f[1]);
+        addPt(f[2], f[3]);
       }
       for (const p of this.detail.p || []) {
         addPt(p[0], p[1]);
@@ -1391,7 +1401,7 @@
       for (let i = 0; i < spawns.length; i++) {
         const s = spawns[i];
         if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
-        const [px, py] = this.w2s(s[1], s[3]);
+        const [px, py] = this.w2s(s[1], s[2]);
         let d2 = (px - sx) ** 2 + (py - sy) ** 2;
         if (this.layers.sprites) {
           const mb = mobById.get(s[0]);
@@ -1431,18 +1441,20 @@
 
     _updateInfoBar(hit) {
       if (!hit) {
-        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>怪物/点位</b>查看精确坐标与巡逻范围；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>`;
+        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>怪物/点位</b>查看坐标与刷新方式；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>`;
         return;
       }
       if (hit.kind === "spawn") {
-        const [mid, x, y, cy, rx0, rx1, fh, mt, hide] = hit.data;
+        const mid = hit.data[0];
+        const x = hit.data[1];
+        const cy = hit.data[2];
+        const mt = hit.data[3] || 0;
+        const hide = hit.data[4] || 0;
         const mb = mobById.get(mid);
-        const spanW = Math.abs(rx1 - rx0);
         const col = this.mobColorMap.get(mid) || "#38bdf8";
         this.infoBar.innerHTML = `
-          <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "怪物_" + mid)}</b> (点位 #${hit.idx + 1})</span>
+          <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "怪物_" + mid)}</b>${mb ? " Lv." + mb.lv : ""} (点位 #${hit.idx + 1})</span>
           <span>坐标 <b>(${x}, ${cy})</b></span>
-          <span>活动范围 <b>${rx0} ~ ${rx1}</b> (宽 ${spanW}px)</span>
           <span>${esc(formatMobTime(mt))}${hide ? " · 初始隐藏" : ""}</span>
         `;
       } else if (hit.kind === "portal") {
@@ -1613,9 +1625,9 @@
       if (this.layers.foothold) {
         ctx.lineCap = "round";
         for (const f of this.detail.fh || []) {
-          const [x1, y1] = this.w2s(f[1], f[2]);
-          const [x2, y2] = this.w2s(f[3], f[4]);
-          const isWall = Math.abs(f[3] - f[1]) < 2;
+          const [x1, y1] = this.w2s(f[0], f[1]);
+          const [x2, y2] = this.w2s(f[2], f[3]);
+          const isWall = Math.abs(f[2] - f[0]) < 2;
           ctx.strokeStyle = isWall ? "rgba(148, 163, 184, 0.25)" : "rgba(226, 232, 240, 0.62)";
           ctx.lineWidth = isWall ? 1 : 2;
           ctx.beginPath();
@@ -1638,28 +1650,7 @@
 
       const activeHit = this.selected || this.hovered;
 
-      // 3. Patrol ranges (rx0 ~ rx1)
-      if (this.layers.range) {
-        const spawns = this.detail.sp || [];
-        for (let i = 0; i < spawns.length; i++) {
-          const s = spawns[i];
-          if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
-          const isFocus = activeHit && activeHit.kind === "spawn" && activeHit.idx === i;
-          const [x0, y] = this.w2s(s[4], s[3]);
-          const [x1] = this.w2s(s[5], s[3]);
-          const col = this.mobColorMap.get(s[0]) || "#38bdf8";
-          ctx.strokeStyle = col;
-          ctx.globalAlpha = isFocus ? 0.95 : 0.34;
-          ctx.lineWidth = isFocus ? 4 : 2;
-          ctx.beginPath();
-          ctx.moveTo(x0, y);
-          ctx.lineTo(x1, y);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      // 4. Portals
+      // 3. Portals
       if (this.layers.portals) {
         for (let i = 0; i < (this.detail.p || []).length; i++) {
           const p = this.detail.p[i];
@@ -1677,13 +1668,13 @@
         }
       }
 
-      // 5. Spawn Points (draw regular points first, then focused point on top)
+      // 4. Spawn Points (draw regular points first, then focused point on top)
       const spawns = this.detail.sp || [];
       const drawSpawnItem = (i, isFocus) => {
         const s = spawns[i];
         const mid = s[0];
-        const [px, py] = this.w2s(s[1], s[3]);
-        const mt = s[7];
+        const [px, py] = this.w2s(s[1], s[2]);
+        const mt = s[3] || 0;
         const mb = mobById.get(mid);
         const col = this.mobColorMap.get(mid) || "#ef4444";
         const isBoss = mb && mb.b;
