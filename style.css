@@ -442,6 +442,26 @@ button, input, select {
   white-space: nowrap;
 }
 
+.vb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 999px;
+  border: 1px solid #5eead4;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.vb-link:hover {
+  background: #ccfbf1;
+}
+
 .view-banner.theme-maps   { border-left-color: #2563eb; background: linear-gradient(90deg, #eff6ff, #ffffff 42%); }
 .view-banner.theme-maps .vb-title   { color: #1d4ed8; }
 .view-banner.theme-mobs   { border-left-color: #0f766e; background: linear-gradient(90deg, #ecfdf5, #ffffff 42%); }
