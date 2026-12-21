@@ -98,14 +98,14 @@
     mapLevel: "",
     mapSort: "default",
     mapAvoidResist: false,
-    mapLimit: 36,
+    mapLimit: 18,
     // Mobs filter
     mobWeak: "",
     mobTrait: "",
     mobLevel: "",
     mobSort: "lv_asc",
     mobOnlyField: true,
-    mobLimit: 48,
+    mobLimit: 24,
     // Boss filter
     bossWeak: "",
     // Quest filter
@@ -113,7 +113,7 @@
     questArea: "",
     questLevel: "",
     questSort: "lv_asc",
-    questLimit: 48,
+    questLimit: 24,
     // Finder state
     finderJob: "il",
     finderLevel: 70,
@@ -241,12 +241,46 @@
     if (imageCache.has(url)) return imageCache.get(url);
     const p = new Promise((resolve) => {
       const img = new Image();
+      img.decoding = "async";
       img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
+      img.onerror = () => {
+        imageCache.delete(url);
+        resolve(null);
+      };
       img.src = url;
     });
     imageCache.set(url, p);
     return p;
+  }
+
+  function getMinimapAtlasUrl(mp) {
+    if (!mp || !DATA || !DATA.mm_atlases) return null;
+    const mmIdx = Array.isArray(mp.mm) ? mp.mm[0] : (typeof mp.mm === "number" ? mp.mm : null);
+    if (mmIdx == null) return null;
+    const entry = DATA.mm_atlases[mmIdx];
+    return entry ? (Array.isArray(entry) ? entry[0] : entry) : null;
+  }
+
+  const prefetchedMaps = new Set();
+  function prefetchMapAssets(mp) {
+    if (!mp || !DATA) return;
+    if (prefetchedMaps.has(mp.id)) return;
+    prefetchedMaps.add(mp.id);
+    // 1. Prefetch compact map detail chunk (~10KB gz)
+    loadMapDetail(mp).catch(() => prefetchedMaps.delete(mp.id));
+    // 2. Prefetch minimap WebP atlas (~28KB) in parallel
+    const mmUrl = getMinimapAtlasUrl(mp);
+    if (mmUrl) loadImageCached(mmUrl);
+    // 3. Prefetch monster sprite atlases needed by this map
+    const mobAtlases = new Set();
+    for (const [mid] of mp.mobs || []) {
+      const mb = mobById.get(mid);
+      if (mb && mb.sp) mobAtlases.add(mb.sp[0]);
+    }
+    for (const aIdx of mobAtlases) {
+      const entry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
+      if (entry) loadImageCached(Array.isArray(entry) ? entry[0] : entry);
+    }
   }
 
   async function loadMapDetail(mapObj) {
@@ -348,6 +382,17 @@
     mapById.clear();
 
     for (const m of raw.mobs) {
+      // Hydrate omitted zero defaults from compact index.json
+      if (m.mp == null) m.mp = 0;
+      if (m.pa == null) m.pa = 0;
+      if (m.ma == null) m.ma = 0;
+      if (m.pd == null) m.pd = 0;
+      if (m.md == null) m.md = 0;
+      if (m.acc == null) m.acc = 0;
+      if (m.eva == null) m.eva = 0;
+      if (m.kb == null) m.kb = 0;
+      if (m.spd == null) m.spd = 0;
+
       m._el = parseElemAttr(m.ea);
       const skIds = new Set((m.sk || []).map((x) => x[0]));
       m._skIds = skIds;
@@ -360,10 +405,27 @@
     }
 
     const regionCounts = {};
+    const mobMapsAcc = new Map();
+    const catRank = { normal: 0, hidden: 1, custom: 2, boss: 3, event: 4 };
+
     for (const mp of raw.maps) {
+      // Hydrate omitted defaults from compact index.json
+      if (mp.sn == null) mp.sn = "";
+      if (mp.mr == null) mp.mr = 1;
+      if (mp.rc == null) mp.rc = mp.tot;
+      if (mp.cc == null) mp.cc = 0;
+      if (mp.oc == null) mp.oc = 0;
+
+      // Expand compact [mid, cnt] mob summaries -> [mid, cnt, cnt, 0]
+      for (let i = 0; i < mp.mobs.length; i++) {
+        const entry = mp.mobs[i];
+        if (entry.length === 2) {
+          mp.mobs[i] = [entry[0], entry[1], entry[1], 0];
+        }
+      }
+
       mp._regLabel = (raw.regions && raw.regions[mp.reg]) || mp.reg;
       mp._fullTitle = mp.sn ? `${mp.sn} - ${mp.mn}` : mp.mn;
-      const mobNames = [];
       const weakSet = new Set();
       const resOrImmSet = new Set();
       let hasUndead = false;
@@ -371,9 +433,15 @@
       let totalCnt = 0;
 
       for (const [mid, cnt] of mp.mobs) {
+        let accList = mobMapsAcc.get(mid);
+        if (!accList) {
+          accList = [];
+          mobMapsAcc.set(mid, accList);
+        }
+        accList.push([mp.id, cnt, mp.cat]);
+
         const mb = mobById.get(mid);
         if (!mb) continue;
-        mobNames.push(mb.n);
         if (mb.u) hasUndead = true;
         for (const w of mb._el.weak) weakSet.add(w);
         for (const r of mb._el.res) resOrImmSet.add(r);
@@ -395,6 +463,17 @@
       if (mp.cat !== "event") {
         regionCounts[mp.reg] = (regionCounts[mp.reg] || 0) + 1;
       }
+    }
+
+    // Reconstruct mob.maps & mob.mc client-side (saves ~50KB from index.json)
+    for (const [mid, list] of mobMapsAcc.entries()) {
+      const m = mobById.get(mid);
+      if (!m) continue;
+      list.sort((a, b) => (catRank[a[2]] ?? 9) - (catRank[b[2]] ?? 9) || b[1] - a[1] || a[0] - b[0]);
+      m.maps = list.map((x) => [x[0], x[1]]);
+      let nonEvent = 0;
+      for (const x of list) if (x[2] !== "event") nonEvent++;
+      m.mc = nonEvent;
     }
 
     // Populate Hero Header
@@ -742,7 +821,7 @@
             <div class="mc-sub">
               <span>刷怪倍率 ×${mp.mr}</span>
               ${mp.fc ? `<span>上限 ${mp.fc}</span>` : ""}
-              ${mp.mm ? `<span>🗺️ 含小地图</span>` : ""}
+              ${mp.mm != null ? `<span>🗺️ 含小地图</span>` : ""}
             </div>
           </div>
           ${countBoxHtml}
@@ -790,6 +869,19 @@
       $("#mapsMoreBtn").textContent = `加载更多地图（还有 ${total - shown.length} 张）`;
     } else {
       moreWrap.hidden = true;
+    }
+
+    // Gently prefetch the top 4 visible map cards during browser idle so clicking them opens instantly
+    if (shown.length > 0) {
+      const topToWarm = shown.slice(0, 4);
+      const warmFn = () => {
+        for (const mp of topToWarm) prefetchMapAssets(mp);
+      };
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(warmFn, { timeout: 1400 });
+      } else {
+        setTimeout(warmFn, 450);
+      }
     }
   }
 
@@ -1140,9 +1232,12 @@
   }
 
   // ==================== MODAL 1: MAP DETAIL & INTERACTIVE CANVAS ====================
+  let mapModalOpenSeq = 0;
+
   async function openMapModal(mapId, highlightMobId = null) {
     const mp = mapById.get(Number(mapId));
     if (!mp) return;
+    const reqSeq = ++mapModalOpenSeq;
 
     closeAllModals(false);
     const modal = $("#mapModal");
@@ -1158,46 +1253,17 @@
       mp.lc ? `<span>关联镜像副本: ${mp.lc} 个</span>` : "",
     ].join("");
 
-    const body = $("#mapModalBody");
-    body.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载该地图的地形与刷怪点位...</div></div>`;
+    // Kick off all 3 parallel fetches immediately (chunk + minimap atlas + monster atlases)
+    prefetchMapAssets(mp);
+    const detailPromise = loadMapDetail(mp);
 
-    // Kick off parallel preloads for minimap & monster sprite atlases BEFORE waiting on the JSON chunk
-    if (mp.mm && DATA.mm_atlases && DATA.mm_atlases[mp.mm[0]]) {
-      const mmEntry = DATA.mm_atlases[mp.mm[0]];
-      loadImageCached(Array.isArray(mmEntry) ? mmEntry[0] : mmEntry);
-    }
-    const preloadMobAtlases = new Set();
-    for (const [mid] of mp.mobs || []) {
-      const mb = mobById.get(mid);
-      if (mb && mb.sp) preloadMobAtlases.add(mb.sp[0]);
-    }
-    for (const aIdx of preloadMobAtlases) {
-      const e = DATA.mob_atlases && DATA.mob_atlases[aIdx];
-      if (e) loadImageCached(Array.isArray(e) ? e[0] : e);
-    }
-
-    let detail = null;
-    try {
-      detail = await loadMapDetail(mp);
-    } catch (e) {
-      body.innerHTML = `<div class="empty">地图点位加载失败：${esc(e.message)}<div style="margin-top:8px;font-size:12px">请刷新重试或检查网络连接。</div></div>`;
-      return;
-    }
-    if (!detail) {
-      body.innerHTML = `<div class="empty">未找到该地图的详细坐标数据。</div>`;
-      return;
-    }
-
-    // Color assignment per mob in map
+    // Color assignment per mob in map (known immediately from index.json!)
     const mobColorMap = new Map();
     mp.mobs.forEach(([mid], idx) => {
       mobColorMap.set(mid, SPAWN_PALETTE[idx % SPAWN_PALETTE.length]);
     });
 
-    // Compute Vertical Layer Distribution
-    const layerHtml = buildLayerDistributionHtml(detail.sp);
-
-    // Build Legend pills (with color dot + pixel sprite)
+    // Build Legend pills immediately
     const legendHtml = mp.mobs.map(([mid, cnt]) => {
       const mb = mobById.get(mid);
       const col = mobColorMap.get(mid);
@@ -1211,7 +1277,7 @@
       `;
     }).join("");
 
-    // Build Map Mob Table
+    // Build Map Mob Table immediately
     const tableRows = mp.mobs.map(([mid, cnt, rc, mt]) => {
       const mb = mobById.get(mid);
       const col = mobColorMap.get(mid);
@@ -1238,6 +1304,9 @@
       `;
     }).join("");
 
+    // Instant 0ms modal paint: stats, canvas container, legend, and full mob table appear immediately!
+    const body = $("#mapModalBody");
+    const hasMm = mp.mm != null;
     body.innerHTML = `
       <div class="stat-strip">
         <div class="stat-pill"><div class="lbl">总刷怪点位</div><div class="val">${mp.tot} 点</div></div>
@@ -1253,9 +1322,9 @@
         <div class="viewer-toolbar">
           <div class="viewer-toggles">
             <button type="button" class="vbtn on" data-toggle="sprites">👾 怪物图</button>
-            ${detail.mm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
+            ${hasMm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
             <button type="button" class="vbtn on" data-toggle="foothold">📐 地形线</button>
-            <button type="button" class="vbtn on" data-toggle="portals">🚪 传送门</button>
+            <button type="button" class="vbtn on" data-toggle="portals">🟦 传送门</button>
           </div>
           <div class="viewer-zoom">
             <button type="button" class="vbtn" data-zoom="in">＋</button>
@@ -1264,15 +1333,19 @@
           </div>
         </div>
         <div class="spawn-info-bar" id="spawnInfoBar">
-          <span>💡 悬停或点击图中任意<b>怪物/点位</b>查看坐标与刷新方式；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>
+          <span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>
         </div>
         <div class="canvas-frame" id="canvasFrame">
           <canvas id="mapCanvas"></canvas>
+          <div class="canvas-loading-overlay" id="canvasLoadingOverlay">
+            <div class="spinner"></div>
+            <div>正在加载地形与刷怪坐标...</div>
+          </div>
         </div>
         <div class="legend-bar" id="mapLegendBar">${legendHtml}</div>
       </div>
 
-      ${layerHtml}
+      <div id="mapLayerSlot"></div>
 
       <div class="section-box">
         <div class="sec-head">
@@ -1295,6 +1368,27 @@
         </div>
       </div>
     `;
+
+    let detail = null;
+    try {
+      detail = await detailPromise;
+    } catch (e) {
+      if (reqSeq !== mapModalOpenSeq) return;
+      const ov = $("#canvasLoadingOverlay");
+      if (ov) ov.innerHTML = `<div style="color:#fca5a5">地图点位加载失败：${esc(e.message)}</div>`;
+      return;
+    }
+    if (reqSeq !== mapModalOpenSeq) return;
+    if (!detail) {
+      const ov = $("#canvasLoadingOverlay");
+      if (ov) ov.innerHTML = `<div>未找到该地图的详细坐标数据。</div>`;
+      return;
+    }
+
+    const ov = $("#canvasLoadingOverlay");
+    if (ov) ov.hidden = true;
+    const layerSlot = $("#mapLayerSlot");
+    if (layerSlot) layerSlot.innerHTML = buildLayerDistributionHtml(detail.sp);
 
     // Initialize interactive Canvas viewer
     activeMapViewer = new MapCanvasViewer({
@@ -1533,13 +1627,14 @@
         }
       }
 
-      // Test portals
+      // Test portals (square doorway bounds centered above foothold)
       if (this.layers.portals) {
         const portals = this.detail.p || [];
         for (let i = 0; i < portals.length; i++) {
           const p = portals[i];
           const [px, py] = this.w2s(p[0], p[1]);
-          const d2 = (px - sx) ** 2 + (py - sy) ** 2;
+          const cy = py - 7;
+          const d2 = (px - sx) ** 2 + (cy - sy) ** 2;
           if (d2 < bestD2) {
             bestD2 = d2;
             best = { kind: "portal", idx: i, data: p };
@@ -1551,7 +1646,7 @@
 
     _updateInfoBar(hit) {
       if (!hit) {
-        this.infoBar.innerHTML = `<span>💡 悬停或点击图中任意<b>怪物/点位</b>查看坐标与刷新方式；可关闭「👾 怪物图」切回纯圆点视图，点击图例可单怪筛选。</span>`;
+        this.infoBar.innerHTML = `<span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>`;
         return;
       }
       if (hit.kind === "spawn") {
@@ -1760,20 +1855,35 @@
 
       const activeHit = this.selected || this.hovered;
 
-      // 3. Portals
+      // 3. Portals — distinct crisp square doorway markers (unmistakable vs circular spawn dots)
       if (this.layers.portals) {
         for (let i = 0; i < (this.detail.p || []).length; i++) {
           const p = this.detail.p[i];
           const [px, py] = this.w2s(p[0], p[1]);
           const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === i;
+          const w = isFocus ? 16 : 12;
+          const h = isFocus ? 18 : 14;
+          const rx = Math.round(px - w / 2);
+          const ry = Math.round(py - h);
+
           ctx.save();
-          ctx.fillStyle = isFocus ? "#38bdf8" : "rgba(56, 189, 248, 0.85)";
+          if (isFocus) {
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 2.4;
+            ctx.strokeRect(rx - 3, ry - 3, w + 6, h + 6);
+          }
+          // Outer square portal frame
+          ctx.fillStyle = isFocus ? "#0ea5e9" : "rgba(2, 132, 199, 0.92)";
           ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = isFocus ? 2.5 : 1.5;
-          ctx.beginPath();
-          ctx.arc(px, py - 4, isFocus ? 7 : 5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          ctx.lineWidth = isFocus ? 2 : 1.6;
+          ctx.fillRect(rx, ry, w, h);
+          ctx.strokeRect(rx, ry, w, h);
+
+          // Inner bright square doorway core
+          const iw = Math.max(4, w - 6);
+          const ih = Math.max(5, h - 6);
+          ctx.fillStyle = isFocus ? "#fef08a" : "#bae6fd";
+          ctx.fillRect(Math.round(px - iw / 2), Math.round(ry + (h - ih) / 2), iw, ih);
           ctx.restore();
         }
       }
@@ -2830,6 +2940,18 @@
     $("#finderIncludeCustom").addEventListener("change", (e) => { state.finderIncludeCustom = e.target.checked; renderFinderView(); });
     $("#finderNoImmSkill").addEventListener("change", (e) => { state.finderNoImmSkill = e.target.checked; renderFinderView(); });
 
+    // Hover & touchstart triple-prefetch: warm map chunk + minimap atlas + mob sprite atlases before click!
+    const handleCardPrefetch = (e) => {
+      if (!DATA || !(e.target instanceof Element)) return;
+      const el = e.target.closest("[data-map-id],[data-jump-map]");
+      if (!el) return;
+      const mid = Number(el.dataset.mapId || el.dataset.jumpMap);
+      const mp = mapById.get(mid);
+      if (mp) prefetchMapAssets(mp);
+    };
+    document.addEventListener("pointerenter", handleCardPrefetch, true);
+    document.addEventListener("touchstart", handleCardPrefetch, { capture: true, passive: true });
+
     // ESC key & resize
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") closeAllModals(true);
@@ -2862,16 +2984,41 @@
   }
 
   // ==================== BOOT ====================
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    // Register SW on HTTPS/public hosts for instant repeat loads; skip localhost dev preview
+    const isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+    if (isLocal || location.protocol === "file:") return;
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  function warmSecondaryDataInIdle() {
+    const run = () => {
+      // Quietly warm quests index after first paint so switching to 任务攻略 opens instantly
+      ensureQuestIndex().catch(() => {});
+    };
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      setTimeout(run, 1600);
+    }
+  }
+
   async function boot() {
     bindEvents();
+    registerServiceWorker();
     try {
-      const res = await fetch("data/index.json");
-      if (!res.ok) throw new Error(`HTTP ${res.status} 加载 data/index.json 失败`);
-      const raw = await res.json();
+      const raw = window.__INDEX_PROMISE__
+        ? await window.__INDEX_PROMISE__
+        : await fetch("./data/index.json").then((res) => {
+            if (!res.ok) throw new Error(`HTTP ${res.status} 加载 data/index.json 失败`);
+            return res.json();
+          });
       prepareData(raw);
       $("#loadingBox").hidden = true;
       switchTab("maps");
       handleInitialHash();
+      warmSecondaryDataInIdle();
     } catch (err) {
       $("#loadingBox").innerHTML = `
         <div style="color:#dc2626;font-weight:700;margin-bottom:6px">数据加载失败</div>
