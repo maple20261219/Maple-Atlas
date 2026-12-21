@@ -478,7 +478,8 @@
 
     // Populate Hero Header
     const st = raw.meta.stats;
-    $("#serverTag").textContent = raw.meta.server_name || "MapleSchool";
+    const serverTagEl = $("#serverTag");
+    if (serverTagEl) serverTagEl.textContent = raw.meta.server_name || "MapleSchool";
     $("#heroSub").textContent = "全服刷怪地图点位 · 怪物弱点抗性图鉴 · 任务步骤流程攻略";
     $("#heroMeta").textContent = `资料更新：${raw.meta.generated_at}`;
     const expRate = Number(raw.meta.exp_rate || 1);
