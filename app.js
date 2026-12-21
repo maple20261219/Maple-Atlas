@@ -329,12 +329,13 @@
     $("#serverTag").textContent = raw.meta.server_name || "MapleSchool";
     $("#heroSub").textContent = "全服刷怪地图点位查询 · 怪物立绘与弱点抗性图鉴";
     $("#heroMeta").textContent = `资料更新：${raw.meta.generated_at}`;
+    const expRate = Number(raw.meta.exp_rate || 1);
     $("#heroBadges").innerHTML = [
       `<span class="hbadge">🗺️ 推荐刷怪图 <strong>${st.normal_maps + st.hidden_maps + st.custom_maps}</strong></span>`,
       `<span class="hbadge">✨ 私服特色图 <strong>${st.custom_maps}</strong></span>`,
       `<span class="hbadge">📍 刷怪点位 <strong>${st.total_spawns.toLocaleString("zh-CN")}</strong></span>`,
       `<span class="hbadge">👾 怪物图鉴 <strong>${st.total_mobs.toLocaleString("zh-CN")}</strong></span>`,
-      `<span class="hbadge">⚡ 含属性弱点/抗免 <strong>${st.mobs_with_elem}</strong></span>`,
+      expRate > 1 ? `<span class="hbadge">⚡ 经验倍率 <strong>${expRate}倍</strong></span>` : "",
     ].join("");
 
     // Populate Region dropdown
