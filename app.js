@@ -85,9 +85,12 @@
 
   const state = {
     tab: "maps",
-    searchMode: "map", // "map" | "mob"
-    selectedMobId: null,
-    q: "",
+    queries: {
+      maps: "",
+      mobs: "",
+      boss: "",
+      quests: "",
+    },
     // Maps filter
     mapCat: "recommended",
     mapWeak: "",
@@ -428,120 +431,169 @@
       .join("");
   }
 
-  // ==================== SEARCH MODE & MOB QUICK-PICK BAR ====================
+  // ==================== CONTEXTUAL SEARCH UI & CROSS-TAB HINTS ====================
+  const TAB_SEARCH_META = {
+    maps: {
+      badge: "🗺️ 搜地图",
+      placeholder: "输入地图名、街道或大区（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）",
+    },
+    mobs: {
+      badge: "👾 搜怪物",
+      placeholder: "输入怪物名查弱点、属性与刷怪图（如：老骷髅龙 / 僵尸蘑菇 / 麦格纳斯）",
+    },
+    boss: {
+      badge: "👑 搜BOSS",
+      placeholder: "输入 BOSS 名称或系列（如：麦格纳斯 / 扎昆 / 暗黑龙王 / 班·雷昂）",
+    },
+    quests: {
+      badge: "📜 搜任务",
+      placeholder: "输入任务名、NPC、目标怪或材料（如：时间神殿 / 酋长 / 狮子王 / 勋章）",
+    },
+  };
+
+  function getActiveQuery(tab = state.tab) {
+    return state.queries[tab] || "";
+  }
+
   function updateSearchUI() {
-    const sw = $("#searchModeSwitch");
-    if (sw) {
-      sw.hidden = state.tab === "quests" || state.tab === "boss";
-    }
-    $$("#searchModeSwitch .sm-btn").forEach((btn) => {
-      const on = btn.dataset.smode === state.searchMode;
-      btn.classList.toggle("active", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
+    const dock = $("#mainDock");
+    if (dock) dock.dataset.activeTab = state.tab;
 
-    const mapPlaceholders = {
-      maps: "按地图名、街道或大区搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）",
-      mobs: "按地图名/街道查该区域所有怪物（如：蚂蚁广场 / 神木村 / 浅谷通道 / 忘却之路）",
-      boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 暴力熊）",
-      quests: "搜任务名、系列、NPC、目标怪物、收集材料或奖励物品（如：时间神殿 / 酋长 / 狮子王 / 勋章）",
-      finder: "按地图名/大区筛选推荐结果（如：神木村 / 新加坡 / 浅谷）",
-    };
-    const mobPlaceholders = {
-      maps: "按怪物名查刷怪最多的地图（如：老骷髅龙 / 僵尸蘑菇 / 绿水灵 / 水手绿灵）",
-      mobs: "按怪物名查弱点、抗性、免疫与属性（如：僵尸蘑菇 / 白狼人 / 扎昆 / 班·雷昂）",
-      boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 贝尔加莫特）",
-      quests: "搜任务名、系列、NPC、目标怪物、收集材料或奖励物品（如：时间神殿 / 酋长 / 狮子王 / 勋章）",
-      finder: "按怪物名筛选包含该怪的推荐练级图（如：老骷髅龙 / 僵尸）",
-    };
-
+    const row = $("#searchRow");
+    const badge = $("#searchScopeBadge");
     const input = $("#searchInput");
-    input.placeholder = state.tab === "quests"
-      ? mapPlaceholders.quests
-      : state.searchMode === "mob"
-      ? (mobPlaceholders[state.tab] || mobPlaceholders.maps)
-      : (mapPlaceholders[state.tab] || mapPlaceholders.maps);
-  }
+    const clearBtn = $("#searchClear");
+    const meta = TAB_SEARCH_META[state.tab];
 
-  function setSearchMode(mode, { rerender = true } = {}) {
-    if (mode !== "map" && mode !== "mob") return;
-    if (state.searchMode !== mode) {
-      state.searchMode = mode;
-      state.selectedMobId = null;
-      state.mapLimit = 36;
-      state.mobLimit = 48;
+    if (!meta) {
+      if (row) row.hidden = true;
+      const hintBar = $("#crossHintBar");
+      if (hintBar) {
+        hintBar.hidden = true;
+        hintBar.innerHTML = "";
+      }
+      return;
     }
-    updateSearchUI();
-    if (rerender) renderCurrentView();
+
+    if (row) row.hidden = false;
+    if (badge) badge.textContent = meta.badge;
+    input.placeholder = meta.placeholder;
+    const curQ = getActiveQuery(state.tab);
+    if (input.value !== curQ) input.value = curQ;
+    if (clearBtn) clearBtn.classList.toggle("show", Boolean(curQ));
   }
 
-  function renderMobPickBar() {
-    const bar = $("#mobPickBar");
-    const q = state.q.trim().toLowerCase();
-    if (!DATA || state.searchMode !== "mob" || !q || (state.tab !== "maps" && state.tab !== "finder")) {
+  function renderCrossHintBar(currentCount) {
+    const bar = $("#crossHintBar");
+    if (!bar) return;
+    const qRaw = getActiveQuery().trim();
+    const q = qRaw.toLowerCase();
+    if (!DATA || !q || state.tab === "finder") {
       bar.hidden = true;
       bar.innerHTML = "";
       return;
     }
 
-    const matches = [];
-    for (const m of DATA.mobs) {
-      if (m._search.includes(q)) {
-        matches.push(m);
+    const parts = [];
+
+    if (state.tab === "maps") {
+      // User is on Maps tab (map-only search) — check if query matches Monsters or BOSSes
+      const mobHits = [];
+      let bossCount = 0;
+      for (const m of DATA.mobs) {
+        if (m.hp <= 1 && !m.mc) continue;
+        if (m._search.includes(q)) {
+          mobHits.push(m);
+          if (m.b) bossCount++;
+        }
+      }
+      if (mobHits.length > 0) {
+        mobHits.sort((a, b) => {
+          const ae = a.n.toLowerCase() === q ? 1 : 0;
+          const be = b.n.toLowerCase() === q ? 1 : 0;
+          if (be !== ae) return be - ae;
+          return ((b.mc || 0) > 0 ? 1 : 0) - ((a.mc || 0) > 0 ? 1 : 0) || (b.mc || 0) - (a.mc || 0) || b.hp - a.hp;
+        });
+        const lead = currentCount === 0
+          ? `💡 当前在「刷怪地图」（只搜地图名），“${esc(qRaw)}”匹配到 <b>${mobHits.length}</b> 只怪物：`
+          : `💡 顺便搜到 <b>${mobHits.length}</b> 只同名怪物：`;
+        parts.push(`<span class="ch-label">${lead}</span>`);
+        for (const m of mobHits.slice(0, 3)) {
+          const topMap = m.maps && m.maps.length ? m.maps[0] : null;
+          const tip = topMap ? `查看「${m.n}」属性与 ${m.maps.length} 张刷怪图` : `查看「${m.n}」属性`;
+          parts.push(`
+            <button type="button" class="ch-mob-chip" data-mob-id="${m.id}" title="${esc(tip)}">
+              ${renderSpriteHtml(m, "xs")}
+              <span>${esc(m.n)}</span>
+            </button>
+          `);
+        }
+        parts.push(`<button type="button" class="ch-jump-btn to-mobs" data-carry-tab="mobs">👾 切到「怪物图鉴」查看全部 →</button>`);
+        if (bossCount > 0) {
+          parts.push(`<button type="button" class="ch-jump-btn to-boss" data-carry-tab="boss">👑 看 BOSS 弱点 →</button>`);
+        }
+      }
+    } else if (state.tab === "mobs") {
+      // User is on Mobs tab (mob-only search) — check if query matches Maps or BOSSes
+      let mapHitCount = 0;
+      for (const mp of DATA.maps) {
+        if (mp._mapSearch.includes(q)) mapHitCount++;
+      }
+      let bossHitCount = 0;
+      for (const grp of DATA.boss_presets || []) {
+        for (const it of grp.mobs) {
+          const m = mobById.get(it.id);
+          if (m && (`${it.alias} ${m.n} ${grp.title}`).toLowerCase().includes(q)) {
+            bossHitCount++;
+          }
+        }
+      }
+      if (mapHitCount > 0 && (currentCount === 0 || mapHitCount <= 60)) {
+        const lead = currentCount === 0
+          ? `💡 当前在「怪物图鉴」（只搜怪物名），“${esc(qRaw)}”匹配到 <b>${mapHitCount}</b> 张地图：`
+          : `💡 “${esc(qRaw)}”还匹配到 <b>${mapHitCount}</b> 张地图：`;
+        parts.push(`<span class="ch-label">${lead}</span>`);
+        parts.push(`<button type="button" class="ch-jump-btn to-maps" data-carry-tab="maps">🗺️ 切到「刷怪地图」看点位 →</button>`);
+      }
+      if (bossHitCount > 0) {
+        if (!parts.length) parts.push(`<span class="ch-label">💡 发现 <b>${bossHitCount}</b> 项 BOSS 速查记录：</span>`);
+        parts.push(`<button type="button" class="ch-jump-btn to-boss" data-carry-tab="boss">👑 去「BOSS弱点」速查表 →</button>`);
+      }
+    } else if (state.tab === "boss" && currentCount === 0) {
+      let mobCount = 0;
+      let mapCount = 0;
+      for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
+      for (const mp of DATA.maps) if (mp._mapSearch.includes(q)) mapCount++;
+      if (mobCount > 0 || mapCount > 0) {
+        parts.push(`<span class="ch-label">💡 未在 BOSS 列表中找到“${esc(qRaw)}”，试试其他专区：</span>`);
+        if (mobCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-mobs" data-carry-tab="mobs">👾 去「怪物图鉴」(${mobCount}) →</button>`);
+        if (mapCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-maps" data-carry-tab="maps">🗺️ 去「刷怪地图」(${mapCount}) →</button>`);
+      }
+    } else if (state.tab === "quests" && currentCount === 0) {
+      let mobCount = 0;
+      let mapCount = 0;
+      for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
+      for (const mp of DATA.maps) if (mp._mapSearch.includes(q)) mapCount++;
+      if (mobCount > 0 || mapCount > 0) {
+        parts.push(`<span class="ch-label">💡 未找到包含“${esc(qRaw)}”的任务，可能在其他专区：</span>`);
+        if (mapCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-maps" data-carry-tab="maps">🗺️ 去「刷怪地图」(${mapCount}) →</button>`);
+        if (mobCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-mobs" data-carry-tab="mobs">👾 去「怪物图鉴」(${mobCount}) →</button>`);
       }
     }
-    if (!matches.length) {
+
+    if (parts.length) {
+      bar.hidden = false;
+      bar.innerHTML = parts.join("");
+    } else {
       bar.hidden = true;
       bar.innerHTML = "";
-      return;
     }
-
-    matches.sort((a, b) => {
-      const aExact = a.n.toLowerCase() === q ? 1 : 0;
-      const bExact = b.n.toLowerCase() === q ? 1 : 0;
-      if (bExact !== aExact) return bExact - aExact;
-      const aHas = (a.maps && a.maps.length) ? 1 : 0;
-      const bHas = (b.maps && b.maps.length) ? 1 : 0;
-      if (bHas !== aHas) return bHas - aHas;
-      return (b.mc || 0) - (a.mc || 0) || a.lv - b.lv;
-    });
-
-    // Clear selectedMobId if it no longer matches current query
-    if (state.selectedMobId != null && !matches.some((m) => m.id === state.selectedMobId)) {
-      state.selectedMobId = null;
-    }
-
-    const shown = matches.slice(0, 12);
-    const chips = shown.map((m) => {
-      const mapCnt = (m.maps || []).length;
-      const isSel = state.selectedMobId === m.id;
-      return `
-        <button type="button" class="mob-pick-chip${isSel ? " active" : ""}" data-pick-mob="${m.id}" title="点击精准锁定「${esc(m.n)}」的刷怪地图">
-          ${renderSpriteHtml(m, "xs")}
-          <span>${esc(m.n)}</span>
-          <span class="mp-meta">Lv.${m.lv} · ${mapCnt > 0 ? mapCnt + "图" : "副本/召唤"}</span>
-        </button>
-      `;
-    });
-
-    const detailMobId = state.selectedMobId != null ? state.selectedMobId : (matches.length === 1 ? matches[0].id : null);
-    const detailBtn = detailMobId != null
-      ? `<button type="button" class="mob-pick-detail-btn" data-mob-id="${detailMobId}">查看该怪属性/弱点 →</button>`
-      : "";
-
-    bar.hidden = false;
-    bar.innerHTML = `
-      <span class="mob-pick-label">匹配怪物 (${matches.length})：</span>
-      ${chips.join("")}
-      ${detailBtn}
-    `;
   }
 
-  // ==================== TAB 1: MAPS RENDERING ====================
+  // ==================== TAB 1: MAPS RENDERING (MAP-ONLY SEARCH) ====================
   function filterMaps() {
-    const q = state.q.trim().toLowerCase();
+    const q = getActiveQuery("maps").trim().toLowerCase();
     const lvRange = parseLevelRange(state.mapLevel);
-    const isMobMode = state.searchMode === "mob" && Boolean(q || state.selectedMobId != null);
 
     const runPass = (ignoreRecommendedCat) => {
       const list = [];
@@ -566,55 +618,21 @@
           }
         }
 
-        let matchedMobCount = 0;
-        let focusMobId = null;
-
-        if (isMobMode) {
-          const hitMobs = [];
-          for (const [mid, cnt] of mp.mobs) {
-            if (state.selectedMobId != null) {
-              if (mid === state.selectedMobId) {
-                matchedMobCount += cnt;
-                hitMobs.push(mid);
-              }
-            } else {
-              const mb = mobById.get(mid);
-              if (mb && mb._search.includes(q)) {
-                matchedMobCount += cnt;
-                hitMobs.push(mid);
-              }
-            }
-          }
-          if (matchedMobCount <= 0) continue;
-          focusMobId = state.selectedMobId != null ? state.selectedMobId : (hitMobs.length === 1 ? hitMobs[0] : null);
-        } else if (q) {
-          if (!mp._mapSearch.includes(q)) continue;
-        }
-
-        list.push({ mp, matchedMobCount, focusMobId });
+        if (q && !mp._mapSearch.includes(q)) continue;
+        list.push(mp);
       }
       return list;
     };
 
     let autoExpanded = false;
     let out = runPass(false);
-    // In "按怪物" mode, if default "推荐刷怪图" yields 0 maps (e.g. searching a BOSS/event mob), auto-include BOSS/event maps
-    if (isMobMode && out.length === 0 && state.mapCat === "recommended") {
+    // When searching a specific map name (e.g. a BOSS/event map) yields 0 under default "推荐刷怪图", auto-expand to all maps
+    if (q && out.length === 0 && state.mapCat === "recommended") {
       out = runPass(true);
       autoExpanded = out.length > 0;
     }
 
-    // Sorting
-    const catRank = { normal: 0, hidden: 1, custom: 2, boss: 3, event: 4 };
-    out.sort((a, b) => {
-      if (isMobMode && state.mapSort === "default") {
-        const ra = a.mp.cat === "event" ? 1 : 0;
-        const rb = b.mp.cat === "event" ? 1 : 0;
-        if (ra !== rb) return ra - rb;
-        if (b.matchedMobCount !== a.matchedMobCount) return b.matchedMobCount - a.matchedMobCount;
-        return (catRank[a.mp.cat] ?? 9) - (catRank[b.mp.cat] ?? 9) || b.mp.tot - a.mp.tot;
-      }
-      const ma = a.mp, mb = b.mp;
+    out.sort((ma, mb) => {
       switch (state.mapSort) {
         case "spawns_desc": return mb.tot - ma.tot || mb.rc - ma.rc;
         case "reg_desc": return mb.rc - ma.rc || mb.tot - ma.tot;
@@ -633,7 +651,7 @@
       }
     });
 
-    return { items: out, isMobMode, autoExpanded };
+    return { items: out, autoExpanded };
   }
 
   function countWeakSpawns(mp, weakKey) {
@@ -744,45 +762,28 @@
   }
 
   function renderMapsView() {
-    renderMobPickBar();
-    const { items, isMobMode, autoExpanded } = filterMaps();
+    const { items, autoExpanded } = filterMaps();
     const total = items.length;
     const shown = items.slice(0, state.mapLimit);
+    const qTrim = getActiveQuery("maps").trim();
+    renderCrossHintBar(total);
 
-    let modeHint = "";
-    if (isMobMode) {
-      const selMob = state.selectedMobId != null ? mobById.get(state.selectedMobId) : null;
-      const targetTxt = selMob ? `「${esc(selMob.n)}」` : `“${esc(state.q.trim())}”`;
-      modeHint = `（按怪物 ${targetTxt} 匹配，按该怪刷怪数降序${autoExpanded ? " · 已自动展开含 BOSS/副本地图" : ""}）`;
-    } else if (state.q.trim()) {
-      modeHint = `（按地图名/街道匹配“${esc(state.q.trim())}”）`;
-    }
-
+    const modeHint = qTrim
+      ? `（地图名匹配“${esc(qTrim)}”${autoExpanded ? " · 已自动展开含 BOSS/副本地图" : ""}）`
+      : "";
     $("#mapResultCount").innerHTML = `共找到 <b>${total}</b> 张刷怪地图${modeHint}${total > shown.length ? ` · 当前显示前 ${shown.length} 张` : ""}`;
 
     const grid = $("#mapsGrid");
     if (!shown.length) {
-      const tip = state.searchMode === "map" && state.q.trim()
-        ? `按地图名未找到“${esc(state.q.trim())}”——如果你搜的是<b>怪物名</b>，请点击搜索框左侧切换为「👾 按怪物」！`
-        : state.searchMode === "mob" && state.q.trim()
-        ? `未找到刷新“${esc(state.q.trim())}”的野外固定刷怪地图（可能是远征/副本召唤 BOSS，可点击上方候选胶囊「查看该怪属性」或切到「👾 怪物图鉴」查看）。`
+      const tip = qTrim
+        ? `未找到名为“${esc(qTrim)}”的刷怪地图——如果你搜的是<b>怪物名</b>，请点击上方提示条或切到「👾 怪物图鉴」查看该怪与刷怪点。`
         : `没有找到符合条件的刷怪地图，试试切换分类（如「全部地图」）或放宽筛选条件。`;
       grid.innerHTML = `<div class="empty">${tip}</div>`;
       $("#mapsMoreWrap").hidden = true;
       return;
     }
 
-    grid.innerHTML = shown
-      .map(({ mp, matchedMobCount, focusMobId }) =>
-        renderMapCardHtml(mp, "", {
-          isMobMode,
-          matchedMobCount,
-          focusMobId,
-          mobQuery: state.q,
-          selectedMobId: state.selectedMobId,
-        })
-      )
-      .join("");
+    grid.innerHTML = shown.map((mp) => renderMapCardHtml(mp)).join("");
     const moreWrap = $("#mapsMoreWrap");
     if (total > shown.length) {
       moreWrap.hidden = false;
@@ -792,53 +793,59 @@
     }
   }
 
-  // ==================== TAB 2: MOBS RENDERING ====================
+  // ==================== TAB 2: MOBS RENDERING (MOB-ONLY SEARCH) ====================
   function filterMobs() {
-    const q = state.q.trim().toLowerCase();
+    const q = getActiveQuery("mobs").trim().toLowerCase();
     const lvRange = parseLevelRange(state.mobLevel);
-    const out = [];
 
-    for (const m of DATA.mobs) {
-      if (state.mobOnlyField && !(m.mc > 0)) continue;
-
-      if (lvRange && (m.lv < lvRange[0] || m.lv > lvRange[1])) continue;
-
-      if (state.mobWeak && !m._el.weak.includes(state.mobWeak)) continue;
-
-      switch (state.mobTrait) {
-        case "undead": if (!m.u) continue; break;
-        case "boss": if (!m.b) continue; break;
-        case "has_immune": if (m._el.imm.length === 0) continue; break;
-        case "has_resist": if (m._el.res.length === 0) continue; break;
-        case "phy_imm": if (!m._hasPhyImm) continue; break;
-        case "mag_imm": if (!m._hasMagImm) continue; break;
-        case "reflect": if (!m._hasReflect) continue; break;
-        case "special_dmg": if (!m.fd && !m.ona && !m.inv) continue; break;
-      }
-
-      if (q) {
-        let hit = false;
-        if (state.searchMode === "mob") {
-          hit = m._search.includes(q);
-        } else {
-          // "按地图" mode inside Monster Codex: find all monsters spawning in matching map/street/region
-          if (m.maps) {
-            for (const [mid] of m.maps) {
-              const mp = mapById.get(mid);
-              if (mp && mp._mapSearch.includes(q)) {
-                hit = true;
-                break;
-              }
-            }
-          }
+    const runPass = (includeNonFieldBoss, includeAllNonField) => {
+      const list = [];
+      for (const m of DATA.mobs) {
+        if (state.mobOnlyField && !includeAllNonField) {
+          const okField = m.mc > 0;
+          const okRealBoss = includeNonFieldBoss && m.b && m.hp > 1 && m.lv > 1;
+          if (!okField && !okRealBoss) continue;
         }
-        if (!hit) continue;
-      }
 
-      out.push(m);
+        if (lvRange && (m.lv < lvRange[0] || m.lv > lvRange[1])) continue;
+        if (state.mobWeak && !m._el.weak.includes(state.mobWeak)) continue;
+
+        switch (state.mobTrait) {
+          case "undead": if (!m.u) continue; break;
+          case "boss": if (!m.b) continue; break;
+          case "has_immune": if (m._el.imm.length === 0) continue; break;
+          case "has_resist": if (m._el.res.length === 0) continue; break;
+          case "phy_imm": if (!m._hasPhyImm) continue; break;
+          case "mag_imm": if (!m._hasMagImm) continue; break;
+          case "reflect": if (!m._hasReflect) continue; break;
+          case "special_dmg": if (!m.fd && !m.ona && !m.inv) continue; break;
+        }
+
+        if (q && !m._search.includes(q)) continue;
+        list.push(m);
+      }
+      return list;
+    };
+
+    // When user actively searches a monster name, automatically include real expedition/dungeon BOSSes (e.g. 麦格纳斯 / 扎昆)
+    let autoIncludedNonField = false;
+    let out = runPass(Boolean(q), false);
+    if (q && out.length === 0 && state.mobOnlyField) {
+      out = runPass(true, true);
+      autoIncludedNonField = out.length > 0;
+    } else if (q && state.mobOnlyField && out.some((m) => !(m.mc > 0))) {
+      autoIncludedNonField = true;
     }
 
     out.sort((a, b) => {
+      if (q) {
+        const ae = a.n.toLowerCase() === q ? 1 : 0;
+        const be = b.n.toLowerCase() === q ? 1 : 0;
+        if (be !== ae) return be - ae;
+        const aReal = a.hp > 1 ? 1 : 0;
+        const bReal = b.hp > 1 ? 1 : 0;
+        if (bReal !== aReal) return bReal - aReal;
+      }
       switch (state.mobSort) {
         case "lv_desc": return b.lv - a.lv || b.hp - a.hp;
         case "exp_desc": return b.exp - a.exp || b.lv - a.lv;
@@ -849,25 +856,25 @@
       }
     });
 
-    return out;
+    return { items: out, autoIncludedNonField };
   }
 
   function renderMobsView() {
-    renderMobPickBar();
-    const items = filterMobs();
+    const { items, autoIncludedNonField } = filterMobs();
     const total = items.length;
     const shown = items.slice(0, state.mobLimit);
+    const qTrim = getActiveQuery("mobs").trim();
+    renderCrossHintBar(total);
 
-    const qTrim = state.q.trim();
     const modeTag = qTrim
-      ? (state.searchMode === "map" ? `（按地图“${esc(qTrim)}”筛选图内怪物）` : `（按怪物名匹配“${esc(qTrim)}”）`)
+      ? `（匹配“${esc(qTrim)}”${autoIncludedNonField ? " · 已自动包含副本/召唤 BOSS" : ""}）`
       : "";
     $("#mobResultCount").innerHTML = `共找到 <b>${total}</b> 只怪物${modeTag}${total > shown.length ? ` · 当前显示前 ${shown.length} 只` : ""}`;
 
     const grid = $("#mobsGrid");
     if (!shown.length) {
-      const tip = qTrim && state.searchMode === "map"
-        ? `按地图名未找到“${esc(qTrim)}”里的怪物——如果你搜的是<b>怪物名</b>，请点击搜索框左侧切换为「👾 按怪物」！`
+      const tip = qTrim
+        ? `未找到名为“${esc(qTrim)}”的怪物——如果你搜的是<b>地图名</b>，请点击上方提示条或切到「🗺️ 刷怪地图」搜索。`
         : `没有找到符合条件的怪物，可取消「仅看野外可刷怪」查看全服含 BOSS/副本怪物。`;
       grid.innerHTML = `<div class="empty">${tip}</div>`;
       $("#mobsMoreWrap").hidden = true;
@@ -956,11 +963,12 @@
   }
 
   function renderBossView() {
-    const q = state.q.trim().toLowerCase();
+    const q = getActiveQuery("boss").trim().toLowerCase();
     const wk = state.bossWeak;
     const container = $("#bossGroups");
     const blocks = [];
     const shownIds = new Set();
+    let totalMatchedRows = 0;
 
     for (const grp of DATA.boss_presets || []) {
       const rows = [];
@@ -974,6 +982,7 @@
       }
 
       if (rows.length) {
+        totalMatchedRows += rows.length;
         blocks.push(`
           <div class="boss-group-card" id="boss-grp-${esc(grp.key)}">
             <div class="boss-group-head">
@@ -1011,6 +1020,7 @@
         extraRows.push(_buildBossRowHtml(m, m.n));
       }
       if (extraRows.length) {
+        totalMatchedRows += extraRows.length;
         blocks.push(`
           <div class="boss-group-card" id="boss-grp-other-search">
             <div class="boss-group-head">
@@ -1036,38 +1046,25 @@
       }
     }
 
+    renderCrossHintBar(totalMatchedRows);
     container.innerHTML = blocks.length
       ? blocks.join("")
       : `<div class="empty">当前筛选条件下没有匹配的 BOSS，试试切换其他弱点或清空搜索词。</div>`;
   }
 
-  // ==================== TAB 4: CLASS & LEVEL SMART FINDER ====================
+  // ==================== TAB 5: CLASS & LEVEL SMART FINDER ====================
   function renderFinderView() {
-    renderMobPickBar();
     const preset = JOB_PRESETS[state.finderJob] || JOB_PRESETS.il;
     const lv = Math.max(1, Math.min(200, Number(state.finderLevel) || 70));
     const span = Number(state.finderRange) || 15;
     const minLv = span >= 999 ? 1 : Math.max(1, lv - Math.min(10, span));
     const maxLv = span >= 999 ? 999 : lv + span;
-    const q = state.q.trim().toLowerCase();
-    const isMobMode = state.searchMode === "mob" && Boolean(q || state.selectedMobId != null);
 
     const scored = [];
     for (const mp of DATA.maps) {
       if (mp.cat === "event" || mp.cat === "boss") continue;
       if (!state.finderIncludeCustom && (mp.cat === "custom" || mp.cat === "hidden")) continue;
       if (mp.rc < 4) continue;
-      let matchedMobCount = 0;
-      if (isMobMode) {
-        for (const [mid, cnt] of mp.mobs) {
-          if (state.selectedMobId != null ? mid === state.selectedMobId : (mobById.get(mid) && mobById.get(mid)._search.includes(q))) {
-            matchedMobCount += cnt;
-          }
-        }
-        if (matchedMobCount <= 0) continue;
-      } else if (q && !mp._mapSearch.includes(q)) {
-        continue;
-      }
 
       // Evaluate each mob in this map
       let inRangeSpawns = 0;
@@ -1138,16 +1135,7 @@
       const badge = pct > 0
         ? `<span class="badge b-score">#${idx + 1} · ${pct}%克制 (${item.weakSpawns}点)</span>`
         : `<span class="badge b-score">#${idx + 1} · 刷怪密度 ${item.mp.rc}点</span>`;
-      return renderMapCardHtml(item.mp, badge, {
-        isMobMode,
-        matchedMobCount: isMobMode ? item.mp.mobs.reduce((acc, [mid, cnt]) => {
-          const hit = state.selectedMobId != null ? mid === state.selectedMobId : (mobById.get(mid) && mobById.get(mid)._search.includes(q));
-          return acc + (hit ? cnt : 0);
-        }, 0) : 0,
-        focusMobId: state.selectedMobId,
-        mobQuery: state.q,
-        selectedMobId: state.selectedMobId,
-      });
+      return renderMapCardHtml(item.mp, badge);
     }).join("");
   }
 
@@ -2098,7 +2086,7 @@
   // ==================== TAB 4: QUEST WORKFLOW & GUIDE ====================
   function filterQuests() {
     if (!questIndexData) return [];
-    const q = state.q.trim().toLowerCase();
+    const q = getActiveQuery("quests").trim().toLowerCase();
     const lvRange = parseLevelRange(state.questLevel);
     const out = [];
 
@@ -2154,9 +2142,9 @@
   }
 
   async function renderQuestsView() {
-    renderMobPickBar();
     const grid = $("#questsGrid");
     if (!questIndexData) {
+      renderCrossHintBar(1);
       $("#questResultCount").textContent = "正在加载全服任务资料...";
       grid.innerHTML = `<div class="loading-box" style="grid-column:1/-1"><div class="spinner"></div><div>正在加载任务列表与前置链索引...</div></div>`;
       $("#questsMoreWrap").hidden = true;
@@ -2172,6 +2160,7 @@
     const items = filterQuests();
     const total = items.length;
     const shown = items.slice(0, state.questLimit);
+    renderCrossHintBar(total);
     $("#questResultCount").innerHTML = `共找到 <b>${total}</b> 个任务${total > shown.length ? `（当前显示前 ${shown.length} 个）` : ""}`;
 
     if (!shown.length) {
@@ -2511,8 +2500,11 @@
   }
 
   // ==================== NAVIGATION & VIEW SWITCH ====================
-  function switchTab(tab) {
+  function switchTab(tab, { carryQuery = null } = {}) {
     state.tab = tab;
+    if (carryQuery !== null && Object.prototype.hasOwnProperty.call(state.queries, tab)) {
+      state.queries[tab] = carryQuery;
+    }
     $$(".dtab, .mnav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $$(".view").forEach((sec) => {
       const on = sec.id === `view-${tab}`;
@@ -2520,13 +2512,6 @@
       sec.classList.toggle("active", on);
     });
 
-    // Smart default search mode when entering monster-centric tabs (user can still toggle freely anytime)
-    if (tab === "mobs" || tab === "boss") {
-      state.searchMode = "mob";
-      state.selectedMobId = null;
-    } else if (tab === "maps" && !state.q.trim()) {
-      state.selectedMobId = null;
-    }
     updateSearchUI();
     renderCurrentView();
   }
@@ -2535,22 +2520,23 @@
     if (!DATA) return;
     if (state.tab === "maps") renderMapsView();
     else if (state.tab === "mobs") renderMobsView();
-    else if (state.tab === "boss") { renderMobPickBar(); renderBossView(); }
+    else if (state.tab === "boss") renderBossView();
     else if (state.tab === "quests") renderQuestsView();
     else if (state.tab === "finder") renderFinderView();
   }
 
   // ==================== EVENT WIRING ====================
   function bindEvents() {
-    // Search & dual mode switcher
+    // Per-tab contextual search
     let searchTimer = null;
     const searchInput = $("#searchInput");
     const searchClear = $("#searchClear");
 
     const onSearchChange = (immediate = false) => {
-      state.q = searchInput.value;
-      if (!state.q.trim()) state.selectedMobId = null;
-      searchClear.classList.toggle("show", Boolean(state.q));
+      if (Object.prototype.hasOwnProperty.call(state.queries, state.tab)) {
+        state.queries[state.tab] = searchInput.value;
+      }
+      searchClear.classList.toggle("show", Boolean(searchInput.value));
       state.mapLimit = 36;
       state.mobLimit = 48;
       state.questLimit = 48;
@@ -2564,28 +2550,22 @@
 
     searchClear.addEventListener("click", () => {
       searchInput.value = "";
-      state.q = "";
-      state.selectedMobId = null;
+      if (Object.prototype.hasOwnProperty.call(state.queries, state.tab)) {
+        state.queries[state.tab] = "";
+      }
       searchClear.classList.remove("show");
       renderCurrentView();
       searchInput.focus();
     });
 
-    $("#searchModeSwitch").addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-smode]");
-      if (!btn) return;
-      setSearchMode(btn.dataset.smode);
-      searchInput.focus();
-    });
-
     // Tab switchers & global click delegation
     document.addEventListener("click", (e) => {
-      const pickMob = e.target.closest("[data-pick-mob]");
-      if (pickMob) {
-        const mid = Number(pickMob.dataset.pickMob);
-        state.selectedMobId = state.selectedMobId === mid ? null : mid;
-        state.mapLimit = 36;
-        renderCurrentView();
+      const carryBtn = e.target.closest("[data-carry-tab]");
+      if (carryBtn) {
+        const targetTab = carryBtn.dataset.carryTab;
+        const curQ = getActiveQuery();
+        switchTab(targetTab, { carryQuery: curQ });
+        window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
 

@@ -33,37 +33,47 @@
     </div>
   </header>
 
-  <!-- Sticky Search & Desktop Navigation Dock -->
-  <div class="dock">
+  <!-- Sticky Navigation & Contextual Search Dock -->
+  <div class="dock" id="mainDock" data-active-tab="maps">
     <div class="dock-inner">
-      <div class="search-row">
-        <div class="search-mode-switch" id="searchModeSwitch" role="tablist" aria-label="搜索模式">
-          <button type="button" class="sm-btn active" data-smode="map" role="tab" aria-selected="true">🗺️ 按地图</button>
-          <button type="button" class="sm-btn" data-smode="mob" role="tab" aria-selected="false">👾 按怪物</button>
-        </div>
+      <nav class="desktop-tabs" id="desktopTabs" aria-label="功能分区">
+        <button type="button" class="dtab active" data-tab="maps">
+          <span class="dtab-ico">🗺️</span>
+          <span class="dtab-txt"><b>刷怪地图</b><small>搜地图 · 看点位</small></span>
+        </button>
+        <button type="button" class="dtab" data-tab="mobs">
+          <span class="dtab-ico">👾</span>
+          <span class="dtab-txt"><b>怪物图鉴</b><small>搜怪物 · 查弱点</small></span>
+        </button>
+        <button type="button" class="dtab" data-tab="boss">
+          <span class="dtab-ico">👑</span>
+          <span class="dtab-txt"><b>BOSS弱点</b><small>远征克制速查</small></span>
+        </button>
+        <button type="button" class="dtab" data-tab="quests">
+          <span class="dtab-ico">📜</span>
+          <span class="dtab-txt"><b>任务攻略</b><small>步骤 · 前置链</small></span>
+        </button>
+        <button type="button" class="dtab" data-tab="finder">
+          <span class="dtab-ico">🧭</span>
+          <span class="dtab-txt"><b>职业找图</b><small>按等级智能推荐</small></span>
+        </button>
+      </nav>
 
-        <div class="search-box">
-          <span class="s-icon" aria-hidden="true">🔍</span>
+      <div class="search-row" id="searchRow">
+        <div class="search-box" id="searchBox">
+          <span class="search-scope-badge" id="searchScopeBadge">🗺️ 搜地图</span>
           <input
             type="search"
             id="searchInput"
             autocomplete="off"
-            placeholder="按地图名、街道或大区搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）"
+            placeholder="输入地图名、街道或大区（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）"
           />
           <button type="button" class="search-clear" id="searchClear" aria-label="清空搜索">×</button>
         </div>
-
-        <nav class="desktop-tabs" id="desktopTabs" aria-label="功能切换">
-          <button type="button" class="dtab active" data-tab="maps">🗺️ 刷怪地图</button>
-          <button type="button" class="dtab" data-tab="mobs">👾 怪物图鉴</button>
-          <button type="button" class="dtab" data-tab="boss">👑 BOSS弱点</button>
-          <button type="button" class="dtab" data-tab="quests">📜 任务攻略</button>
-          <button type="button" class="dtab" data-tab="finder">🧭 职业找图</button>
-        </nav>
       </div>
 
-      <!-- Matched Monster Quick-Pick Bar (shown in "按怪物" search mode) -->
-      <div class="mob-pick-bar" id="mobPickBar" hidden></div>
+      <!-- Smart Cross-Tab Suggestion Bar (only shown when query matches another section) -->
+      <div class="cross-hint-bar" id="crossHintBar" hidden></div>
     </div>
   </div>
 
@@ -77,6 +87,10 @@
 
     <!-- TAB 1: Hunting Maps -->
     <section class="view active" id="view-maps" hidden>
+      <div class="view-banner theme-maps">
+        <span class="vb-title">🗺️ 刷怪地图专区</span>
+        <span class="vb-desc">专门按<b>地图名 / 街道 / 大区</b>查询刷怪数量与点位分布；想查某只怪在哪刷，点上方「👾 怪物图鉴」搜怪名即可一键进图。</span>
+      </div>
       <div class="filter-panel">
         <div class="filter-row">
           <span class="filter-label">分类</span>
@@ -147,6 +161,10 @@
 
     <!-- TAB 2: Monster Codex -->
     <section class="view" id="view-mobs" hidden>
+      <div class="view-banner theme-mobs">
+        <span class="vb-title">👾 怪物图鉴专区</span>
+        <span class="vb-desc">专门按<b>怪物名称</b>查属性、弱点/抗性/免疫与掉落；每张卡片底部可直接点击进入该怪刷得最多的地图点位。</span>
+      </div>
       <div class="filter-panel">
         <div class="filter-row">
           <span class="filter-label">弱点</span>
@@ -216,6 +234,10 @@
 
     <!-- TAB 3: BOSS Weakness Quick Reference -->
     <section class="view" id="view-boss" hidden>
+      <div class="view-banner theme-boss">
+        <span class="vb-title">👑 BOSS 弱点速查</span>
+        <span class="vb-desc">按远征/副本系列汇总全服主要 BOSS（含麦格纳斯、品克缤、暗黑龙王、扎昆等）弱点、抗性、免疫与危险技能。</span>
+      </div>
       <div class="filter-panel">
         <div class="filter-row">
           <span class="filter-label">弱点</span>
@@ -239,6 +261,10 @@
 
     <!-- TAB 4: Quest Workflow & Guide -->
     <section class="view" id="view-quests" hidden>
+      <div class="view-banner theme-quests">
+        <span class="vb-title">📜 任务流程攻略</span>
+        <span class="vb-desc">按<b>任务名 / NPC / 目标怪 / 材料或奖励</b>查询完整步骤、前置与后续衔接链，支持一键跳转打怪地图。</span>
+      </div>
       <div class="filter-panel">
         <div class="filter-row">
           <span class="filter-label">类型</span>
