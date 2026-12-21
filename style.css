@@ -46,6 +46,10 @@ button, input, select {
   font-family: inherit;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* ==================== HERO HEADER ==================== */
 .hero {
   background: linear-gradient(135deg, #162e4d 0%, #1e3a5f 52%, #134e4a 100%);

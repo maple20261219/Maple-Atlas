@@ -2098,7 +2098,13 @@
           const sb = (b.p ? 3 : 0) + (b.hp ? 2 : 0) + (b.hn ? 2 : 0);
           return sb - sa || (a.lv || 999) - (b.lv || 999);
         }
-        default: return (a.lv || 999) - (b.lv || 999) || a.a - b.a || a.id - b.id;
+        default: {
+          // Put localized Chinese quests before leftover English quests on default browsing
+          const aCn = /[\u4e00-\u9fa5]/.test(a.n) ? 0 : 1;
+          const bCn = /[\u4e00-\u9fa5]/.test(b.n) ? 0 : 1;
+          if (!q && aCn !== bCn) return aCn - bCn;
+          return (a.lv || 999) - (b.lv || 999) || a.a - b.a || a.id - b.id;
+        }
       }
     });
 
