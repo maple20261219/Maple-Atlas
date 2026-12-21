@@ -282,7 +282,7 @@
       m._hasMagImm = skIds.has(141);
       m._hasReflect = skIds.has(143) || skIds.has(144) || skIds.has(145);
       m._ratio = m.hp > 0 ? m.exp / m.hp : 0;
-      m._search = `${m.n} ${m.id}`.toLowerCase();
+      m._search = m.n.toLowerCase();
       mobById.set(m.id, m);
     }
 
@@ -314,8 +314,8 @@
       mp._hasUndead = hasUndead;
       mp._avgExp = totalCnt > 0 ? Math.round(weightedExp / totalCnt) : 0;
       mp._totalExp = Math.round(weightedExp * (mp.mr || 1));
-      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel} ${mp.id}`.toLowerCase();
-      mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""} ${mid}`).join(" ").toLowerCase();
+      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel}`.toLowerCase();
+      mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""}`).join(" ").toLowerCase();
       mp._search = `${mp._mapSearch} ${mp._mobSearch}`;
       mapById.set(mp.id, mp);
 
@@ -327,8 +327,8 @@
     // Populate Hero Header
     const st = raw.meta.stats;
     $("#serverTag").textContent = raw.meta.server_name || "MapleSchool";
-    $("#heroSub").textContent = `客户端解包图鉴 · ${raw.meta.source_dir_name || "Data"} · 全量怪物立绘与地图刷怪点位`;
-    $("#heroMeta").textContent = `数据导出：${raw.meta.generated_at}`;
+    $("#heroSub").textContent = "全服刷怪地图点位查询 · 怪物立绘与弱点抗性图鉴";
+    $("#heroMeta").textContent = `资料更新：${raw.meta.generated_at}`;
     $("#heroBadges").innerHTML = [
       `<span class="hbadge">🗺️ 推荐刷怪图 <strong>${st.normal_maps + st.hidden_maps + st.custom_maps}</strong></span>`,
       `<span class="hbadge">✨ 私服特色图 <strong>${st.custom_maps}</strong></span>`,
@@ -365,15 +365,15 @@
     });
 
     const mapPlaceholders = {
-      maps: "按地图名、街道、大区或地图 ID 搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 240040511）",
+      maps: "按地图名、街道或大区搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）",
       mobs: "按地图名/街道查该区域所有怪物（如：蚂蚁广场 / 神木村 / 浅谷通道 / 忘却之路）",
-      boss: "搜 BOSS 名称、系列或 ID（如：扎昆 / 暗黑龙王 / 班·雷昂 / 暴力熊）",
+      boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 暴力熊）",
       finder: "按地图名/大区筛选推荐结果（如：神木村 / 新加坡 / 浅谷）",
     };
     const mobPlaceholders = {
-      maps: "按怪物名或怪物 ID 查刷怪最多的地图（如：老骷髅龙 / 僵尸蘑菇 / 绿水灵 / 水手绿灵）",
-      mobs: "按怪物名或怪物 ID 查弱点、抗性、免疫与属性（如：僵尸蘑菇 / 白狼人 / 扎昆 / 8800002）",
-      boss: "按 BOSS 名称、系列或 ID 搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 贝尔加莫特）",
+      maps: "按怪物名查刷怪最多的地图（如：老骷髅龙 / 僵尸蘑菇 / 绿水灵 / 水手绿灵）",
+      mobs: "按怪物名查弱点、抗性、免疫与属性（如：僵尸蘑菇 / 白狼人 / 扎昆 / 班·雷昂）",
+      boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 贝尔加莫特）",
       finder: "按怪物名筛选包含该怪的推荐练级图（如：老骷髅龙 / 僵尸）",
     };
 
@@ -439,7 +439,7 @@
         <button type="button" class="mob-pick-chip${isSel ? " active" : ""}" data-pick-mob="${m.id}" title="点击精准锁定「${esc(m.n)}」的刷怪地图">
           ${renderSpriteHtml(m, "xs")}
           <span>${esc(m.n)}</span>
-          <span class="mp-meta">Lv.${m.lv} · ${mapCnt > 0 ? mapCnt + "图" : "无静态点"}</span>
+          <span class="mp-meta">Lv.${m.lv} · ${mapCnt > 0 ? mapCnt + "图" : "副本/召唤"}</span>
         </button>
       `;
     });
@@ -642,7 +642,6 @@
             </div>
             <h3 class="mc-title">${esc(mp.mn)}</h3>
             <div class="mc-sub">
-              <span>ID: ${mp.id}</span>
               <span>刷怪倍率 ×${mp.mr}</span>
               ${mp.fc ? `<span>上限 ${mp.fc}</span>` : ""}
               ${mp.mm ? `<span>🗺️ 含小地图</span>` : ""}
@@ -686,7 +685,7 @@
       const tip = state.searchMode === "map" && state.q.trim()
         ? `按地图名未找到“${esc(state.q.trim())}”——如果你搜的是<b>怪物名</b>，请点击搜索框左侧切换为「👾 按怪物」！`
         : state.searchMode === "mob" && state.q.trim()
-        ? `未找到刷新“${esc(state.q.trim())}”的静态刷怪地图（可能是远征脚本召唤 BOSS，可点击上方候选胶囊「查看该怪属性」或切到「👾 怪物图鉴」查看）。`
+        ? `未找到刷新“${esc(state.q.trim())}”的野外固定刷怪地图（可能是远征/副本召唤 BOSS，可点击上方候选胶囊「查看该怪属性」或切到「👾 怪物图鉴」查看）。`
         : `没有找到符合条件的刷怪地图，试试切换分类（如「全部地图」）或放宽筛选条件。`;
       grid.innerHTML = `<div class="empty">${tip}</div>`;
       $("#mapsMoreWrap").hidden = true;
@@ -781,7 +780,7 @@
 
     const qTrim = state.q.trim();
     const modeTag = qTrim
-      ? (state.searchMode === "map" ? `（按地图“${esc(qTrim)}”筛选图内怪物）` : `（按怪物名/ID匹配“${esc(qTrim)}”）`)
+      ? (state.searchMode === "map" ? `（按地图“${esc(qTrim)}”筛选图内怪物）` : `（按怪物名匹配“${esc(qTrim)}”）`)
       : "";
     $("#mobResultCount").innerHTML = `共找到 <b>${total}</b> 只怪物${modeTag}${total > shown.length ? ` · 当前显示前 ${shown.length} 只` : ""}`;
 
@@ -809,7 +808,6 @@
             <div class="mob-card-main">
               <div class="mob-card-name-row">
                 <span class="mob-card-name">${esc(m.n)}</span>
-                <span class="mob-card-id">#${m.id}</span>
               </div>
               <div class="mob-stat-line">
                 <span>Lv.<b>${m.lv}</b></span>
@@ -848,7 +846,7 @@
         const m = mobById.get(item.id);
         if (!m) continue;
         if (wk && !m._el.weak.includes(wk)) continue;
-        if (q && !(`${item.alias} ${m.n} ${m.id} ${grp.title}`).toLowerCase().includes(q)) continue;
+        if (q && !(`${item.alias} ${m.n} ${grp.title}`).toLowerCase().includes(q)) continue;
 
         const weakHtml = m._el.weak.length
           ? m._el.weak.map((c) => `<span class="badge b-weak-${c}">${ELEM_META[c].icon} ${ELEM_META[c].name}</span>`).join(" ")
@@ -878,7 +876,7 @@
                 ${renderSpriteHtml(m, "sm")}
                 <div>
                   <div class="nm">${esc(item.alias)}</div>
-                  <div class="sub">Lv.${m.lv} · HP ${fmtNum(m.hp)} · #${m.id}</div>
+                  <div class="sub">Lv.${m.lv} · HP ${fmtNum(m.hp)}</div>
                 </div>
               </div>
             </td>
@@ -1047,7 +1045,6 @@
     $("#mapModalSub").innerHTML = [
       `<span class="badge ${cat.cls}">${cat.text}</span>`,
       `<span>${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""}</span>`,
-      `<span>地图 ID: <b>${mp.id}</b></span>`,
       mp.lc ? `<span>关联镜像副本: ${mp.lc} 个</span>` : "",
     ].join("");
 
@@ -1103,7 +1100,7 @@
               ${renderSpriteHtml(mb, "sm")}
               <div>
                 <div style="font-weight:700;color:#0f172a">${esc(mb ? mb.n : "怪物_" + mid)}</div>
-                <div style="font-size:11px;color:#64748b">#${mid} · ${esc(formatMobTime(mt))}</div>
+                <div style="font-size:11px;color:#64748b">${esc(formatMobTime(mt))}</div>
               </div>
             </div>
           </td>
@@ -1120,7 +1117,7 @@
       <div class="stat-strip">
         <div class="stat-pill"><div class="lbl">总刷怪点位</div><div class="val">${mp.tot} 点</div></div>
         <div class="stat-pill"><div class="lbl">常规 / 定时 / 一次</div><div class="val navy">${mp.rc} / ${mp.cc} / ${mp.oc}</div></div>
-        <div class="stat-pill"><div class="lbl">刷怪倍率 (mobRate)</div><div class="val navy">×${mp.mr}${mp.fc ? " (上限" + mp.fc + ")" : ""}</div></div>
+        <div class="stat-pill"><div class="lbl">刷怪倍率</div><div class="val navy">×${mp.mr}${mp.fc ? " (上限" + mp.fc + ")" : ""}</div></div>
         <div class="stat-pill"><div class="lbl">等级跨度 / 均EXP</div><div class="val">Lv.${mp.lv0}~${mp.lv1} · ${fmtNum(mp._avgExp)}</div></div>
       </div>
 
@@ -1446,7 +1443,7 @@
           <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "怪物_" + mid)}</b> (点位 #${hit.idx + 1})</span>
           <span>坐标 <b>(${x}, ${cy})</b></span>
           <span>活动范围 <b>${rx0} ~ ${rx1}</b> (宽 ${spanW}px)</span>
-          <span>平台 #${fh} · ${esc(formatMobTime(mt))}${hide ? " · 初始隐藏" : ""}</span>
+          <span>${esc(formatMobTime(mt))}${hide ? " · 初始隐藏" : ""}</span>
         `;
       } else if (hit.kind === "portal") {
         const [px, py, pt, tm, pn, tLabel] = hit.data;
@@ -1830,7 +1827,6 @@
       <div style="min-width:0">
         <h2 class="modal-title" id="mobModalTitle">${esc(m.n)}</h2>
         <div class="modal-sub">
-          <span>Mob ID: <b>${m.id}</b></span>
           <span>Lv.<b>${m.lv}</b></span>
           ${m.b ? `<span class="badge b-boss">👑 BOSS</span>` : ""}
           ${m.u ? `<span class="badge b-undead">✝ 不死系(吃治愈)</span>` : ""}
@@ -1897,8 +1893,8 @@
     const prevs = (m.rvp || []).map((id) => mobById.get(id)).filter(Boolean);
     const nexts = (m.rv || []).map((id) => mobById.get(id)).filter(Boolean);
     if (prevs.length || nexts.length) {
-      const prevBtns = prevs.map((pm) => `<button type="button" class="chain-btn" data-mob-id="${pm.id}">${renderSpriteHtml(pm, "sm")}<span>前阶段：${esc(pm.n)} (#${pm.id})</span></button>`).join("");
-      const nextBtns = nexts.map((nm) => `<button type="button" class="chain-btn" data-mob-id="${nm.id}">${renderSpriteHtml(nm, "sm")}<span>死亡召唤/变身：${esc(nm.n)} (#${nm.id})</span></button>`).join("");
+      const prevBtns = prevs.map((pm) => `<button type="button" class="chain-btn" data-mob-id="${pm.id}">${renderSpriteHtml(pm, "sm")}<span>前阶段：${esc(pm.n)}</span></button>`).join("");
+      const nextBtns = nexts.map((nm) => `<button type="button" class="chain-btn" data-mob-id="${nm.id}">${renderSpriteHtml(nm, "sm")}<span>死亡召唤/变身：${esc(nm.n)}</span></button>`).join("");
       chainHtml = `
         <div class="section-box">
           <div class="sec-head"><div class="sec-title">🔄 阶段演变 / 死亡召唤链</div></div>
@@ -1919,7 +1915,7 @@
             <td>
               <span class="badge ${cat.cls}">${cat.text}</span>
               <b style="margin-left:4px">${esc(mp.mn)}</b>
-              <div style="font-size:11px;color:#64748b;margin-top:2px">${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""} · ID ${mp.id}</div>
+              <div style="font-size:11px;color:#64748b;margin-top:2px">${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""}</div>
             </td>
             <td style="font-weight:800;color:#0f766e;white-space:nowrap">×${cnt} <small style="color:#64748b">/ 共${mp.tot}</small></td>
             <td style="white-space:nowrap">×${mp.mr}</td>
@@ -1942,7 +1938,7 @@
       mapsHtml = `
         <div class="section-box">
           <div class="sec-head"><div class="sec-title">🗺️ 刷怪出没地图</div></div>
-          <div style="font-size:12.5px;color:#64748b">该怪物未直接固定刷新在静态地图点位中（通常为远征/副本脚本召唤、BOSS 变身阶段或活动怪物）。</div>
+          <div style="font-size:12.5px;color:#64748b">该怪物未在野外常规地图固定刷新（通常为远征/副本召唤、BOSS 变身阶段或活动专属怪物）。</div>
         </div>
       `;
     }
@@ -1952,7 +1948,7 @@
       <div class="section-box">
         <div class="sec-head">
           <div class="sec-title">🔥 7 系元素弱点 / 抗性 / 免疫矩阵</div>
-          ${m.ea ? `<code style="font-size:11.5px;color:#64748b;background:#f1f5f9;padding:2px 6px;border-radius:5px">elemAttr: ${esc(m.ea)}</code>` : `<span style="font-size:11.5px;color:#94a3b8">全属性正常倍率</span>`}
+          ${m.ea ? `<span style="font-size:11.5px;color:#64748b">克制 150% · 抗性 50% · 免疫 0%</span>` : `<span style="font-size:11.5px;color:#94a3b8">全属性正常倍率</span>`}
         </div>
         <div class="elem-matrix">${matrixHtml}</div>
       </div>
@@ -1977,7 +1973,7 @@
         const drops = (entry.rw || []).map((nm) => `<span class="drop-pill">${esc(nm)}</span>`).join("");
         slot.innerHTML = `
           <div class="section-box">
-            <div class="sec-head"><div class="sec-title">📖 怪物图鉴说明 & 客户端参考掉落</div></div>
+            <div class="sec-head"><div class="sec-title">📖 怪物图鉴说明 & 参考掉落</div></div>
             ${entry.ep ? `<div class="book-ep">${esc(entry.ep)}</div>` : ""}
             ${drops ? `<div class="drop-chips">${drops}</div>` : ""}
           </div>
