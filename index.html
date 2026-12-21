@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#1E3A5F" />
-  <meta name="description" content="MapleSchool 冒险岛刷怪地图点位可视化、刷新数量统计、怪物弱点抗性免疫与BOSS弱点速查图鉴" />
-  <meta property="og:title" content="冒险岛刷怪地图与怪物图鉴 · MapleSchool" />
-  <meta property="og:description" content="刷怪点位交互式地图 · 刷新数量与分层分布 · 怪物弱点/抗性/免疫/技能 · BOSS弱点速查 · 职业找图推荐" />
+  <meta name="description" content="MapleSchool 冒险岛刷怪地图点位、怪物弱点抗性免疫、BOSS弱点速查与全任务流程攻略图鉴" />
+  <meta property="og:title" content="冒险岛刷怪地图、怪物图鉴与任务攻略 · MapleSchool" />
+  <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>冒险岛刷怪地图与怪物图鉴 · MapleSchool</title>
   <link rel="stylesheet" href="./style.css" />
@@ -57,6 +57,7 @@
           <button type="button" class="dtab active" data-tab="maps">🗺️ 刷怪地图</button>
           <button type="button" class="dtab" data-tab="mobs">👾 怪物图鉴</button>
           <button type="button" class="dtab" data-tab="boss">👑 BOSS弱点</button>
+          <button type="button" class="dtab" data-tab="quests">📜 任务攻略</button>
           <button type="button" class="dtab" data-tab="finder">🧭 职业找图</button>
         </nav>
       </div>
@@ -236,7 +237,57 @@
       <div class="boss-groups" id="bossGroups"></div>
     </section>
 
-    <!-- TAB 4: Class & Level Smart Map Finder -->
+    <!-- TAB 4: Quest Workflow & Guide -->
+    <section class="view" id="view-quests" hidden>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">类型</span>
+          <div class="chip-scroll" id="questScopeChips">
+            <button type="button" class="chip active" data-qscope="regular">推荐常规任务</button>
+            <button type="button" class="chip" data-qscope="mob">⚔️ 含打怪目标</button>
+            <button type="button" class="chip" data-qscope="item">🎒 含收集材料</button>
+            <button type="button" class="chip" data-qscope="chain">🔗 含前置/后续链</button>
+            <button type="button" class="chip" data-qscope="event">🎉 活动任务</button>
+            <button type="button" class="chip" data-qscope="all">全部任务</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <span class="filter-label">区域</span>
+          <div class="chip-scroll" id="questAreaChips"></div>
+        </div>
+
+        <div class="filter-controls">
+          <select id="questLevelSelect" class="ctrl-select" aria-label="任务等级筛选">
+            <option value="">全部等级</option>
+            <option value="1-30">Lv.1 ~ 30</option>
+            <option value="31-60">Lv.31 ~ 60</option>
+            <option value="61-90">Lv.61 ~ 90</option>
+            <option value="91-120">Lv.91 ~ 120</option>
+            <option value="121-999">Lv.121+</option>
+          </select>
+          <select id="questSortSelect" class="ctrl-select" aria-label="任务排序">
+            <option value="lv_asc">排序：等级↑</option>
+            <option value="lv_desc">排序：等级↓</option>
+            <option value="exp_desc">排序：奖励经验↓</option>
+            <option value="chain_desc">排序：系列/流程优先</option>
+          </select>
+          <button type="button" class="btn-reset" id="questResetBtn">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="result-bar">
+        <div class="result-count" id="questResultCount"></div>
+        <div class="result-tip">点击任务查看完整步骤流程、前置链与刷怪点联动</div>
+      </div>
+
+      <div class="cards-grid quests-grid" id="questsGrid"></div>
+      <div class="load-more-wrap" id="questsMoreWrap" hidden>
+        <button type="button" class="btn-more" id="questsMoreBtn">加载更多任务</button>
+      </div>
+    </section>
+
+    <!-- TAB 5: Class & Level Smart Map Finder -->
     <section class="view" id="view-finder" hidden>
       <div class="finder-panel">
         <div class="finder-head">
@@ -326,19 +377,23 @@
   <nav class="mobile-nav" id="mobileTabs" aria-label="移动端底部导航">
     <button type="button" class="mnav-btn active" data-tab="maps">
       <span class="ico">🗺️</span>
-      <span>刷怪地图</span>
+      <span>刷怪图</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="mobs">
       <span class="ico">👾</span>
-      <span>怪物图鉴</span>
+      <span>怪物</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="boss">
       <span class="ico">👑</span>
-      <span>BOSS弱点</span>
+      <span>BOSS</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="quests">
+      <span class="ico">📜</span>
+      <span>任务</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="finder">
       <span class="ico">🧭</span>
-      <span>职业找图</span>
+      <span>找图</span>
     </button>
   </nav>
 
@@ -364,6 +419,20 @@
         <button type="button" class="modal-close" data-close="mobModal" aria-label="关闭">×</button>
       </div>
       <div class="modal-body" id="mobModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Quest Workflow Detail Drawer -->
+  <div class="modal-mask" id="questModal" role="dialog" aria-modal="true" aria-labelledby="questModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div class="modal-head-info">
+          <h2 class="modal-title" id="questModalTitle">任务流程</h2>
+          <div class="modal-sub" id="questModalSub"></div>
+        </div>
+        <button type="button" class="modal-close" data-close="questModal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="questModalBody"></div>
     </div>
   </div>
 

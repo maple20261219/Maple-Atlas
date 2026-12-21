@@ -77,6 +77,11 @@
   const imageCache = new Map();
   let mobBookData = null;
   let mobBookPromise = null;
+  let questIndexData = null;
+  let questIndexPromise = null;
+  const questById = new Map();
+  const questAreaNames = new Map();
+  const questChunkCache = new Map();
 
   const state = {
     tab: "maps",
@@ -100,6 +105,12 @@
     mobLimit: 48,
     // Boss filter
     bossWeak: "",
+    // Quest filter
+    questScope: "regular",
+    questArea: "",
+    questLevel: "",
+    questSort: "lv_asc",
+    questLimit: 48,
     // Finder state
     finderJob: "il",
     finderLevel: 70,
@@ -268,6 +279,65 @@
     return mobBookPromise;
   }
 
+  async function ensureQuestIndex() {
+    if (questIndexData) return questIndexData;
+    if (!questIndexPromise) {
+      questIndexPromise = fetch("data/quests_index.json")
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((d) => {
+          questIndexData = d;
+          questById.clear();
+          questAreaNames.clear();
+          for (const a of d.areas || []) {
+            questAreaNames.set(a.id, a.name);
+          }
+          for (const q of d.quests || []) {
+            q._areaName = questAreaNames.get(q.a) || "其他任务";
+            q._search = `${q.n} ${q.p || ""} ${q._areaName} ${q.sn || ""} ${q.sm || ""} ${q.en || ""} ${q.em || ""} ${q.j || ""} ${q.kw || ""}`.toLowerCase();
+            questById.set(q.id, q);
+          }
+          // Populate area chips
+          const chipsEl = $("#questAreaChips");
+          if (chipsEl) {
+            const areaBtns = [`<button type="button" class="chip active" data-qarea="">全部区域</button>`];
+            for (const a of d.areas || []) {
+              if (a.id === 50) continue;
+              areaBtns.push(`<button type="button" class="chip" data-qarea="${a.id}">${esc(a.name)} (${a.count})</button>`);
+            }
+            chipsEl.innerHTML = areaBtns.join("");
+          }
+          return d;
+        })
+        .catch((err) => {
+          questIndexPromise = null;
+          throw err;
+        });
+    }
+    return questIndexPromise;
+  }
+
+  async function loadQuestDetail(qObj) {
+    const ck = qObj.ck;
+    if (!questChunkCache.has(ck)) {
+      const fname = `data/quest_chunks/q_${String(ck).padStart(2, "0")}.json`;
+      const p = fetch(fname)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .catch((err) => {
+          questChunkCache.delete(ck);
+          throw err;
+        });
+      questChunkCache.set(ck, p);
+    }
+    const chunk = await questChunkCache.get(ck);
+    return chunk[String(qObj.id)] || null;
+  }
+
   // ==================== DATA PREPROCESSING ====================
   function prepareData(raw) {
     DATA = raw;
@@ -327,7 +397,7 @@
     // Populate Hero Header
     const st = raw.meta.stats;
     $("#serverTag").textContent = raw.meta.server_name || "MapleSchool";
-    $("#heroSub").textContent = "全服刷怪地图点位查询 · 怪物立绘与弱点抗性图鉴";
+    $("#heroSub").textContent = "全服刷怪地图点位 · 怪物弱点抗性图鉴 · 任务步骤流程攻略";
     $("#heroMeta").textContent = `资料更新：${raw.meta.generated_at}`;
     const expRate = Number(raw.meta.exp_rate || 1);
     $("#heroBadges").innerHTML = [
@@ -335,6 +405,7 @@
       `<span class="hbadge">✨ 私服特色图 <strong>${st.custom_maps}</strong></span>`,
       `<span class="hbadge">📍 刷怪点位 <strong>${st.total_spawns.toLocaleString("zh-CN")}</strong></span>`,
       `<span class="hbadge">👾 怪物图鉴 <strong>${st.total_mobs.toLocaleString("zh-CN")}</strong></span>`,
+      st.regular_quests ? `<span class="hbadge">📜 任务攻略 <strong>${st.regular_quests.toLocaleString("zh-CN")}</strong></span>` : "",
       expRate > 1 ? `<span class="hbadge">⚡ 经验倍率 <strong>${expRate}倍</strong></span>` : "",
     ].join("");
 
@@ -359,6 +430,10 @@
 
   // ==================== SEARCH MODE & MOB QUICK-PICK BAR ====================
   function updateSearchUI() {
+    const sw = $("#searchModeSwitch");
+    if (sw) {
+      sw.hidden = state.tab === "quests" || state.tab === "boss";
+    }
     $$("#searchModeSwitch .sm-btn").forEach((btn) => {
       const on = btn.dataset.smode === state.searchMode;
       btn.classList.toggle("active", on);
@@ -369,17 +444,21 @@
       maps: "按地图名、街道或大区搜地图（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）",
       mobs: "按地图名/街道查该区域所有怪物（如：蚂蚁广场 / 神木村 / 浅谷通道 / 忘却之路）",
       boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 暴力熊）",
+      quests: "搜任务名、系列、NPC、目标怪物、收集材料或奖励物品（如：时间神殿 / 酋长 / 狮子王 / 勋章）",
       finder: "按地图名/大区筛选推荐结果（如：神木村 / 新加坡 / 浅谷）",
     };
     const mobPlaceholders = {
       maps: "按怪物名查刷怪最多的地图（如：老骷髅龙 / 僵尸蘑菇 / 绿水灵 / 水手绿灵）",
       mobs: "按怪物名查弱点、抗性、免疫与属性（如：僵尸蘑菇 / 白狼人 / 扎昆 / 班·雷昂）",
       boss: "按 BOSS 名称或系列搜索（如：扎昆 / 暗黑龙王 / 班·雷昂 / 贝尔加莫特）",
+      quests: "搜任务名、系列、NPC、目标怪物、收集材料或奖励物品（如：时间神殿 / 酋长 / 狮子王 / 勋章）",
       finder: "按怪物名筛选包含该怪的推荐练级图（如：老骷髅龙 / 僵尸）",
     };
 
     const input = $("#searchInput");
-    input.placeholder = state.searchMode === "mob"
+    input.placeholder = state.tab === "quests"
+      ? mapPlaceholders.quests
+      : state.searchMode === "mob"
       ? (mobPlaceholders[state.tab] || mobPlaceholders.maps)
       : (mapPlaceholders[state.tab] || mapPlaceholders.maps);
   }
@@ -1974,9 +2053,408 @@
     }
   }
 
+  // ==================== TAB 4: QUEST WORKFLOW & GUIDE ====================
+  function filterQuests() {
+    if (!questIndexData) return [];
+    const q = state.q.trim().toLowerCase();
+    const lvRange = parseLevelRange(state.questLevel);
+    const out = [];
+
+    for (const item of questIndexData.quests || []) {
+      if (state.questScope === "regular") {
+        if (item.a === 50) continue;
+      } else if (state.questScope === "event") {
+        if (item.a !== 50) continue;
+      } else if (state.questScope === "mob") {
+        if (item.a === 50 || !item.hm) continue;
+      } else if (state.questScope === "item") {
+        if (item.a === 50 || !item.hi) continue;
+      } else if (state.questScope === "chain") {
+        if (item.a === 50 || (!item.hp && !item.hn && !item.p)) continue;
+      }
+
+      if (state.questArea && String(item.a) !== String(state.questArea)) continue;
+
+      if (lvRange) {
+        const lv = item.lv || 0;
+        if (lv < lvRange[0] || lv > lvRange[1]) continue;
+      }
+
+      if (q && !item._search.includes(q)) continue;
+      out.push(item);
+    }
+
+    out.sort((a, b) => {
+      if (q) {
+        const ae = a.n.toLowerCase().includes(q) ? 1 : 0;
+        const be = b.n.toLowerCase().includes(q) ? 1 : 0;
+        if (be !== ae) return be - ae;
+      }
+      switch (state.questSort) {
+        case "lv_desc": return (b.lv || 0) - (a.lv || 0) || a.id - b.id;
+        case "exp_desc": return (b.ex || 0) - (a.ex || 0) || (a.lv || 999) - (b.lv || 999);
+        case "chain_desc": {
+          const sa = (a.p ? 3 : 0) + (a.hp ? 2 : 0) + (a.hn ? 2 : 0);
+          const sb = (b.p ? 3 : 0) + (b.hp ? 2 : 0) + (b.hn ? 2 : 0);
+          return sb - sa || (a.lv || 999) - (b.lv || 999);
+        }
+        default: return (a.lv || 999) - (b.lv || 999) || a.a - b.a || a.id - b.id;
+      }
+    });
+
+    return out;
+  }
+
+  async function renderQuestsView() {
+    renderMobPickBar();
+    const grid = $("#questsGrid");
+    if (!questIndexData) {
+      $("#questResultCount").textContent = "正在加载全服任务资料...";
+      grid.innerHTML = `<div class="loading-box" style="grid-column:1/-1"><div class="spinner"></div><div>正在加载任务列表与前置链索引...</div></div>`;
+      $("#questsMoreWrap").hidden = true;
+      try {
+        await ensureQuestIndex();
+      } catch (err) {
+        grid.innerHTML = `<div class="empty">任务索引加载失败：${esc(err.message)}</div>`;
+        return;
+      }
+      if (state.tab !== "quests") return;
+    }
+
+    const items = filterQuests();
+    const total = items.length;
+    const shown = items.slice(0, state.questLimit);
+    $("#questResultCount").innerHTML = `共找到 <b>${total}</b> 个任务${total > shown.length ? `（当前显示前 ${shown.length} 个）` : ""}`;
+
+    if (!shown.length) {
+      grid.innerHTML = `<div class="empty">没有找到匹配的任务，试试切到「全部任务」或更换关键词。</div>`;
+      $("#questsMoreWrap").hidden = true;
+      return;
+    }
+
+    grid.innerHTML = shown.map((q) => {
+      const lvText = q.lv ? (q.lv1 ? `Lv.${q.lv}~${q.lv1}` : `Lv.${q.lv}+`) : "全等级";
+      const badges = [
+        `<span class="badge b-cat-normal">${esc(q._areaName)}</span>`,
+        q.p ? `<span class="badge b-cat-hidden">系列：${esc(q.p)}</span>` : "",
+        `<span class="badge b-reg">${lvText}</span>`,
+        q.j ? `<span class="badge b-cat-custom">${esc(q.j)}</span>` : "",
+        q.au ? `<span class="badge b-score">💡 自动接取</span>` : "",
+        q.rp ? `<span class="badge b-reg">🔄 可重复</span>` : "",
+      ].filter(Boolean).join("");
+
+      const npcLines = [];
+      if (q.sn) {
+        npcLines.push(`<div class="qc-npc-line"><span>👤 接取：</span><b>${esc(q.sn)}</b>${q.sm ? `<span class="qc-npc-map">(${esc(q.sm)})</span>` : ""}</div>`);
+      } else if (q.au) {
+        npcLines.push(`<div class="qc-npc-line"><span>💡 接取：</span><b>头顶灯泡 / 到达等级自动触发</b></div>`);
+      }
+      if (q.en) {
+        npcLines.push(`<div class="qc-npc-line"><span>🏁 交付：</span><b>${esc(q.en)}</b>${q.em ? `<span class="qc-npc-map">(${esc(q.em)})</span>` : ""}</div>`);
+      }
+
+      const tags = [];
+      if (q.hp) tags.push(`<span class="badge b-res">🔗 前置 ×${q.hp}</span>`);
+      if (q.hm) tags.push(`<span class="badge b-weak-F">⚔️ 杀怪 ×${q.hm}</span>`);
+      if (q.hi) tags.push(`<span class="badge b-weak-I">🎒 收集 ×${q.hi}</span>`);
+      if (q.hn) tags.push(`<span class="badge b-score">➡️ 后续 ×${q.hn}</span>`);
+
+      const rewParts = [];
+      if (q.ex) rewParts.push(`EXP ${fmtNum(q.ex)}`);
+      if (q.ms) rewParts.push(`金币 ${fmtNum(q.ms)}`);
+      if (q.po) rewParts.push(`人气 +${q.po}`);
+      if (q.ri && q.ri.length) rewParts.push(q.ri.slice(0, 2).join("、"));
+
+      return `
+        <article class="quest-card" data-quest-id="${q.id}">
+          <div class="qc-top">${badges}</div>
+          <h3 class="qc-title">${esc(q.n)}</h3>
+          ${npcLines.length ? `<div class="qc-npc-flow">${npcLines.join("")}</div>` : ""}
+          ${tags.length ? `<div class="qc-tags">${tags.join("")}</div>` : ""}
+          <div class="qc-foot">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${rewParts.length ? "🎁 " + esc(rewParts.join(" · ")) : "查看任务步骤与对话提示"}</span>
+            <span class="mc-cta" style="flex-shrink:0">看流程 →</span>
+          </div>
+        </article>
+      `;
+    }).join("");
+
+    const moreWrap = $("#questsMoreWrap");
+    if (total > shown.length) {
+      moreWrap.hidden = false;
+      $("#questsMoreBtn").textContent = `加载更多任务（还有 ${total - shown.length} 个）`;
+    } else {
+      moreWrap.hidden = true;
+    }
+  }
+
+  // ==================== MODAL 3: QUEST WORKFLOW DETAIL ====================
+  async function openQuestModal(questId) {
+    try {
+      await ensureQuestIndex();
+    } catch {
+      return;
+    }
+    const q = questById.get(Number(questId));
+    if (!q) return;
+
+    closeAllModals(false);
+    const modal = $("#questModal");
+    modal.classList.add("open");
+    document.body.style.overflow = "hidden";
+    history.replaceState(null, "", `#quest=${q.id}`);
+
+    const lvText = q.lv ? (q.lv1 ? `Lv.${q.lv} ~ ${q.lv1}` : `Lv.${q.lv}+`) : "全等级";
+    $("#questModalTitle").textContent = q.n;
+    $("#questModalSub").innerHTML = [
+      `<span class="badge b-cat-normal">${esc(q._areaName)}</span>`,
+      q.p ? `<span class="badge b-cat-hidden">系列：${esc(q.p)}</span>` : "",
+      `<span class="badge b-reg">${lvText}</span>`,
+      q.j ? `<span class="badge b-cat-custom">${esc(q.j)}</span>` : "",
+      q.au ? `<span class="badge b-score">💡 自动接取</span>` : "",
+      q.rp ? `<span class="badge b-reg">🔄 可重复</span>` : "",
+    ].filter(Boolean).join("");
+
+    const body = $("#questModalBody");
+    body.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载任务详细步骤流程...</div></div>`;
+
+    let det = null;
+    try {
+      det = await loadQuestDetail(q);
+    } catch (err) {
+      body.innerHTML = `<div class="empty">任务详情加载失败：${esc(err.message)}</div>`;
+      return;
+    }
+    if (!det) {
+      body.innerHTML = `<div class="empty">暂无该任务的详细流程数据。</div>`;
+      return;
+    }
+
+    // Series stepper bar (if part of a multi-step quest series)
+    let seriesHtml = "";
+    if (det.ser && det.ser.length > 1) {
+      const steps = det.ser.map((sid, idx) => {
+        const sq = questById.get(sid);
+        if (!sq) return "";
+        const isCur = sid === q.id;
+        return `<button type="button" class="q-series-step${isCur ? " current" : ""}" data-quest-id="${sid}">${idx + 1}. ${esc(sq.n)}</button>`;
+      }).join("");
+      seriesHtml = `
+        <div class="section-box">
+          <div class="sec-head"><div class="sec-title">🗂️ 同系列任务流程：「${esc(q.p)}」（共 ${det.ser.length} 步）</div></div>
+          <div class="q-series-bar">${steps}</div>
+        </div>
+      `;
+    }
+
+    const timelineSteps = [];
+
+    // Step 0: Prerequisites
+    const preList = (det.pre || []).map((pid) => questById.get(pid)).filter(Boolean);
+    if (preList.length) {
+      const preBtns = preList.map((pq) => `<button type="button" class="q-link-btn" data-quest-id="${pq.id}">📜 ${esc(pq.n)}${pq.lv ? " (Lv." + pq.lv + ")" : ""}</button>`).join("");
+      timelineSteps.push(`
+        <div class="q-step">
+          <span class="q-step-num pre">前</span>
+          <div class="q-step-body">
+            <div class="q-step-title"><span>🔗 前置任务（需先完成）</span></div>
+            <div class="chain-chips">${preBtns}</div>
+          </div>
+        </div>
+      `);
+    }
+
+    // Step 1: Accept Quest
+    const startMapBtn = det.sm_id && mapById.has(det.sm_id)
+      ? `<button type="button" class="mini-map-link" data-jump-map="${det.sm_id}">🗺️ 看地图点位 →</button>`
+      : "";
+    const startNpcText = q.sn
+      ? `前往 <b>${esc(q.sm || "对应区域")}</b> 找 NPC <b>${esc(q.sn)}</b> 接取任务`
+      : q.au
+      ? `达到等级条件后通过 <b>头顶任务灯泡</b> 自动接取`
+      : `满足等级/前置条件后触发接取`;
+    const sItemsHtml = (det.s_items && det.s_items.length)
+      ? `<div style="font-size:12px;color:#0f766e">📦 接取即获得任务道具：${det.s_items.map(([n, c]) => `<b>${esc(n)} ×${c}</b>`).join("、")}</div>`
+      : "";
+
+    timelineSteps.push(`
+      <div class="q-step">
+        <span class="q-step-num">1</span>
+        <div class="q-step-body">
+          <div class="q-step-title"><span>接取任务</span><span style="font-size:11.5px;color:#64748b">${lvText}${q.j ? " · " + esc(q.j) : ""}</span></div>
+          <div class="q-npc-card">
+            <span>👤 ${startNpcText}</span>
+            ${startMapBtn}
+          </div>
+          ${sItemsHtml}
+          ${det.t0 ? `<div class="q-guide-text">${esc(det.t0)}</div>` : ""}
+        </div>
+      </div>
+    `);
+
+    // Step 2: Objectives & Walkthrough
+    const step2Blocks = [];
+
+    // 2a. Mob kill targets (linked directly to hunting maps & monster codex!)
+    if (det.mobs && det.mobs.length) {
+      const mobCards = det.mobs.map(([mid, cnt]) => {
+        const mb = mobById.get(mid);
+        const topMapId = mb && mb.maps && mb.maps.length ? mb.maps[0][0] : null;
+        const topMap = topMapId ? mapById.get(topMapId) : null;
+        const goMapBtn = topMap
+          ? `<button type="button" class="mini-map-link" data-jump-map="${topMap.id}" data-hl-mob="${mid}">🗺️ ${esc(topMap.mn)} 刷最快 →</button>`
+          : "";
+        return `
+          <div class="q-mob-item">
+            <div style="cursor:pointer;display:flex;align-items:center;gap:8px;flex:1;min-width:140px" data-mob-id="${mid}">
+              ${renderSpriteHtml(mb, "sm")}
+              <div class="q-mob-item-info">
+                <div style="font-weight:800;color:#0f172a">${esc(mb ? mb.n : "目标怪物")} <span style="color:#dc2626">×${cnt}</span></div>
+                <div style="font-size:11.5px;color:#64748b">${mb ? "Lv." + mb.lv + " · HP " + fmtNum(mb.hp) : ""}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:2px">${renderElemBadges(mb, { compact: true })}</div>
+              </div>
+            </div>
+            ${goMapBtn}
+          </div>
+        `;
+      }).join("");
+      step2Blocks.push(`<div class="q-target-list">${mobCards}</div>`);
+    }
+
+    // 2b. Item collection targets (with reverse MonsterBook drop mob suggestions!)
+    if (det.items && det.items.length) {
+      const itemCards = det.items.map((it) => {
+        const dropBtns = (it.dm || []).map((mid) => {
+          const mb = mobById.get(mid);
+          if (!mb) return "";
+          const topMapId = mb.maps && mb.maps.length ? mb.maps[0][0] : null;
+          if (topMapId) {
+            return `<button type="button" class="q-drop-mob-btn" data-jump-map="${topMapId}" data-hl-mob="${mid}">${renderSpriteHtml(mb, "xs")}<span>${esc(mb.n)}</span></button>`;
+          }
+          return `<button type="button" class="q-drop-mob-btn" data-mob-id="${mid}">${renderSpriteHtml(mb, "xs")}<span>${esc(mb.n)}</span></button>`;
+        }).filter(Boolean).join("");
+        return `
+          <div class="q-item-row">
+            <div class="q-item-head">
+              <span>🎒 收集：${esc(it.n)}</span>
+              <span style="color:#1e3a5f">×${it.c}</span>
+            </div>
+            ${dropBtns ? `<div class="q-drop-sources"><span>参考掉落怪（点击看刷怪点）：</span>${dropBtns}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+      step2Blocks.push(`<div class="q-target-list">${itemCards}</div>`);
+    }
+
+    // 2c. Visit maps
+    if (det.vmaps && det.vmaps.length) {
+      const vmChips = det.vmaps.map(([mid, lbl]) => {
+        if (mapById.has(mid)) {
+          return `<button type="button" class="mini-map-link" data-jump-map="${mid}">🗺️ 前往：${esc(lbl)} →</button>`;
+        }
+        return `<span class="badge b-cat-normal">📍 前往：${esc(lbl)}</span>`;
+      }).join("");
+      step2Blocks.push(`<div class="chain-chips">${vmChips}</div>`);
+    }
+
+    // 2d. Main walkthrough guide text
+    const guideMain = det.t1 || det.dem || det.sum;
+    if (guideMain) {
+      step2Blocks.push(`<div class="q-guide-text">${esc(guideMain)}</div>`);
+    }
+
+    // 2e. Collapsible NPC Dialogue clues
+    const d0 = det.d0 || [];
+    const d1 = det.d1 || [];
+    if (d0.length || d1.length) {
+      const linesHtml = [
+        ...d0.map((l) => `<div class="q-dialogue-line"><b>接取对话：</b>${esc(l)}</div>`),
+        ...d1.map((l) => `<div class="q-dialogue-line"><b>交付对话：</b>${esc(l)}</div>`),
+      ].join("");
+      step2Blocks.push(`
+        <details class="q-dialogue-box">
+          <summary>💬 展开 NPC 关键对话指引（共 ${d0.length + d1.length} 条）</summary>
+          <div class="q-dialogue-lines">${linesHtml}</div>
+        </details>
+      `);
+    }
+
+    timelineSteps.push(`
+      <div class="q-step">
+        <span class="q-step-num">2</span>
+        <div class="q-step-body">
+          <div class="q-step-title"><span>执行任务目标与流程</span></div>
+          ${step2Blocks.join("") || `<div class="q-guide-text">按接取 NPC 提示对话或前往指定区域即可推进完成。</div>`}
+        </div>
+      </div>
+    `);
+
+    // Step 3: Turn-in & Rewards
+    const endNpcName = q.en || q.sn;
+    const endMapName = q.em || q.sm;
+    const endMapId = det.em_id || det.sm_id;
+    const endMapBtn = endMapId && mapById.has(endMapId)
+      ? `<button type="button" class="mini-map-link" data-jump-map="${endMapId}">🗺️ 看地图点位 →</button>`
+      : "";
+    const endDesc = endNpcName
+      ? (q.en && q.en !== q.sn
+        ? `前往 <b>${esc(endMapName || "指定地图")}</b> 找 <b>${esc(endNpcName)}</b> 交付任务`
+        : `返回 <b>${esc(endMapName || "原地")}</b> 找 <b>${esc(endNpcName)}</b> 交付任务`)
+      : `完成目标后自动结算或与当前 NPC 对话完成`;
+
+    const rew = det.rew || {};
+    const rewPills = [];
+    if (rew.exp) rewPills.push(`<span class="badge b-score">⭐ 基础经验 ${fmtNum(rew.exp)}</span>`);
+    if (rew.meso) rewPills.push(`<span class="badge b-boss">💰 金币 ${fmtNum(rew.meso)}</span>`);
+    if (rew.pop) rewPills.push(`<span class="badge b-weak-H">❤️ 人气 ${rew.pop > 0 ? "+" + rew.pop : rew.pop}</span>`);
+    for (const ri of rew.items || []) {
+      const kTag = ri.k === "select" ? " (自选)" : ri.k === "random" ? " (随机)" : "";
+      rewPills.push(`<span class="badge b-cat-normal">🎁 ${esc(ri.n)} ×${ri.c}${kTag}</span>`);
+    }
+    if (!rewPills.length && det.rsum) {
+      rewPills.push(`<span class="badge b-reg">${esc(det.rsum)}</span>`);
+    }
+
+    timelineSteps.push(`
+      <div class="q-step">
+        <span class="q-step-num rew">3</span>
+        <div class="q-step-body">
+          <div class="q-step-title"><span>交付任务 & 奖励</span></div>
+          <div class="q-npc-card">
+            <span>🏁 ${endDesc}</span>
+            ${endMapBtn}
+          </div>
+          ${rewPills.length ? `<div class="q-reward-grid">${rewPills.join("")}</div>` : `<div style="font-size:12px;color:#64748b">无固定数值奖励或由任务剧情发放（详见下方完成记录）。</div>`}
+          ${det.t2 ? `<div class="q-guide-text">${esc(det.t2)}</div>` : ""}
+        </div>
+      </div>
+    `);
+
+    // Step 4: Next quests
+    const nextList = (det.next || []).map((nid) => questById.get(nid)).filter(Boolean);
+    if (nextList.length) {
+      const nextBtns = nextList.map((nq) => `<button type="button" class="q-link-btn" data-quest-id="${nq.id}">➡️ ${esc(nq.n)}${nq.lv ? " (Lv." + nq.lv + ")" : ""}</button>`).join("");
+      timelineSteps.push(`
+        <div class="q-step">
+          <span class="q-step-num nxt">续</span>
+          <div class="q-step-body">
+            <div class="q-step-title"><span>➡️ 后续衔接任务（完成后开启）</span></div>
+            <div class="chain-chips">${nextBtns}</div>
+          </div>
+        </div>
+      `);
+    }
+
+    body.innerHTML = `
+      ${seriesHtml}
+      <div class="q-timeline">${timelineSteps.join("")}</div>
+    `;
+  }
+
   function closeAllModals(clearHash = true) {
     $("#mapModal").classList.remove("open");
     $("#mobModal").classList.remove("open");
+    $("#questModal").classList.remove("open");
     document.body.style.overflow = "";
     activeMapViewer = null;
     if (clearHash && location.hash) {
@@ -2010,6 +2488,7 @@
     if (state.tab === "maps") renderMapsView();
     else if (state.tab === "mobs") renderMobsView();
     else if (state.tab === "boss") { renderMobPickBar(); renderBossView(); }
+    else if (state.tab === "quests") renderQuestsView();
     else if (state.tab === "finder") renderFinderView();
   }
 
@@ -2026,6 +2505,7 @@
       searchClear.classList.toggle("show", Boolean(state.q));
       state.mapLimit = 36;
       state.mobLimit = 48;
+      state.questLimit = 48;
       clearTimeout(searchTimer);
       if (immediate) renderCurrentView();
       else searchTimer = setTimeout(renderCurrentView, 70);
@@ -2086,6 +2566,13 @@
         const mid = Number(jumpMap.dataset.jumpMap);
         const hlMob = jumpMap.dataset.hlMob ? Number(jumpMap.dataset.hlMob) : null;
         openMapModal(mid, hlMob);
+        return;
+      }
+
+      // Open quest modal
+      const questTarget = e.target.closest("[data-quest-id]");
+      if (questTarget) {
+        openQuestModal(Number(questTarget.dataset.questId));
         return;
       }
 
@@ -2245,6 +2732,48 @@
       renderBossView();
     });
 
+    // Quest filters
+    $("#questScopeChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#questScopeChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.questScope = btn.dataset.qscope;
+      state.questLimit = 48;
+      renderQuestsView();
+    });
+
+    $("#questAreaChips").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      $$("#questAreaChips .chip").forEach((c) => c.classList.remove("active"));
+      btn.classList.add("active");
+      state.questArea = btn.dataset.qarea;
+      state.questLimit = 48;
+      renderQuestsView();
+    });
+
+    $("#questLevelSelect").addEventListener("change", (e) => { state.questLevel = e.target.value; state.questLimit = 48; renderQuestsView(); });
+    $("#questSortSelect").addEventListener("change", (e) => { state.questSort = e.target.value; state.questLimit = 48; renderQuestsView(); });
+
+    $("#questResetBtn").addEventListener("click", () => {
+      state.questScope = "regular";
+      state.questArea = "";
+      state.questLevel = "";
+      state.questSort = "lv_asc";
+      state.questLimit = 48;
+      $$("#questScopeChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.qscope === "regular"));
+      $$("#questAreaChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.qarea === ""));
+      $("#questLevelSelect").value = "";
+      $("#questSortSelect").value = "lv_asc";
+      renderQuestsView();
+    });
+
+    $("#questsMoreBtn").addEventListener("click", () => {
+      state.questLimit += 48;
+      renderQuestsView();
+    });
+
     // Finder controls
     $("#jobPresets").addEventListener("click", (e) => {
       const btn = e.target.closest(".preset-btn");
@@ -2295,6 +2824,12 @@
     const mMob = h.match(/^#mob=(\d+)/);
     if (mMob) {
       openMobModal(Number(mMob[1]));
+      return;
+    }
+    const mQuest = h.match(/^#quest=(\d+)/);
+    if (mQuest) {
+      switchTab("quests");
+      openQuestModal(Number(mQuest[1]));
     }
   }
 

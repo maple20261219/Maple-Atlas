@@ -1697,6 +1697,323 @@ button, input, select {
   margin-bottom: 8px;
 }
 
+/* ==================== QUEST CARDS & WORKFLOW TIMELINE ==================== */
+.quest-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 13px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quest-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+  border-color: #93c5fd;
+}
+
+.qc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.qc-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.qc-npc-flow {
+  background: var(--soft);
+  border: 1px solid #edf2f7;
+  border-radius: 10px;
+  padding: 7px 9px;
+  font-size: 12px;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qc-npc-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.qc-npc-line b {
+  color: var(--ink);
+}
+
+.qc-npc-map {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.qc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.qc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Quest Series Horizontal Stepper */
+.q-series-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.q-series-step {
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--soft);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.q-series-step:hover {
+  border-color: var(--blue);
+  background: #eff6ff;
+}
+
+.q-series-step.current {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
+/* Quest Vertical Step Timeline */
+.q-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.q-step {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+}
+
+.q-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.q-step-num.pre { background: #64748b; }
+.q-step-num.rew { background: #0f766e; }
+.q-step-num.nxt { background: #2563eb; }
+
+.q-step-body {
+  flex: 1;
+  min-width: 0;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.q-step-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.q-npc-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.q-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.q-mob-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 7px 9px;
+  flex-wrap: wrap;
+}
+
+.q-mob-item-info {
+  flex: 1;
+  min-width: 120px;
+}
+
+.q-item-row {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.q-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.q-drop-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.q-drop-mob-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.q-drop-mob-btn:hover {
+  border-color: var(--blue);
+  background: #eff6ff;
+}
+
+.q-guide-text {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+
+.q-dialogue-box {
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.q-dialogue-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--navy);
+  user-select: none;
+}
+
+.q-dialogue-lines {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.q-dialogue-line {
+  padding: 6px 8px;
+  background: #f8fafc;
+  border-left: 3px solid #93c5fd;
+  border-radius: 4px;
+}
+
+.q-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.q-link-btn:hover {
+  background: #dbeafe;
+}
+
+.q-reward-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ==================== RESPONSIVE BREAKPOINTS ==================== */
 @media (min-width: 720px) {
   .desktop-tabs { display: flex; }
@@ -1704,6 +2021,7 @@ button, input, select {
   .container { padding: 14px 16px 36px; }
   .cards-grid.maps-grid { grid-template-columns: repeat(2, 1fr); }
   .cards-grid.mobs-grid { grid-template-columns: repeat(2, 1fr); }
+  .cards-grid.quests-grid { grid-template-columns: repeat(2, 1fr); }
   .preset-grid { grid-template-columns: repeat(5, 1fr); }
   .stat-strip { grid-template-columns: repeat(4, 1fr); }
   .kv-grid { grid-template-columns: repeat(4, 1fr); }
@@ -1715,6 +2033,7 @@ button, input, select {
 @media (min-width: 1120px) {
   .cards-grid.maps-grid { grid-template-columns: repeat(3, 1fr); }
   .cards-grid.mobs-grid { grid-template-columns: repeat(3, 1fr); }
+  .cards-grid.quests-grid { grid-template-columns: repeat(3, 1fr); }
 }
 
 @media (max-width: 520px) {
