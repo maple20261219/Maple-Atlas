@@ -3277,10 +3277,14 @@
   }
 
   // ==================== TAB 5: ROUTE PLANNER, W-WORLDMAP OVERVIEW & GEO TRANSIT ====================
+  const BUILD_VER_QS = (window.__BUILD_VER__ && !String(window.__BUILD_VER__).includes("__BUILD"))
+    ? `?v=${encodeURIComponent(window.__BUILD_VER__)}`
+    : "";
+
   async function ensureWorldMapIndex() {
     if (wmIndexData) return wmIndexData;
     if (!wmIndexPromise) {
-      wmIndexPromise = fetch("data/worldmaps/wm_index.json")
+      wmIndexPromise = fetch(`data/worldmaps/wm_index.json${BUILD_VER_QS}`)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
         .then((d) => {
@@ -3296,7 +3300,7 @@
     ensureWorldMapIndex();
     if (navGraphData) return navGraphData;
     if (!navGraphPromise) {
-      navGraphPromise = fetch("data/nav_graph.json")
+      navGraphPromise = fetch(`data/nav_graph.json${BUILD_VER_QS}`)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
@@ -5041,7 +5045,9 @@
     // Register SW on HTTPS/public hosts for instant repeat loads; skip localhost dev preview
     const isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
     if (isLocal || location.protocol === "file:") return;
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker.register("./sw.js").then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   }
 
   function warmSecondaryDataInIdle() {

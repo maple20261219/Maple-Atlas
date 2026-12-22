@@ -1,12 +1,7 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20261222183921";
+const CACHE_NAME = "maple-atlas-20261222184351";
 const CORE_SHELL = [
-  "./",
-  "./index.html",
-  "./style.css",
-  "./app.js",
   "./favicon.svg",
-  "./data/index.json",
   "./data/atlas/mob_00.webp",
 ];
 
@@ -38,12 +33,12 @@ self.addEventListener("fetch", (event) => {
   const p = url.pathname;
   const isHeavyStatic =
     p.includes("/data/atlas/") ||
-    p.includes("/data/worldmaps/") ||
+    (p.includes("/data/worldmaps/") && p.endsWith(".webp")) ||
     p.includes("/data/map_chunks/") ||
     p.includes("/data/quest_chunks/");
 
   if (isHeavyStatic) {
-    // Cache-First for WebP sprite/minimap atlases & detail chunks
+    // Cache-First for heavy WebP sprite/minimap/worldmap images & detail chunks
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(req).then((cached) => {
@@ -60,20 +55,17 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Stale-While-Revalidate for shell & index JSONs: instant open + background refresh
+  // Network-First for HTML/JS/CSS/JSON indexes so updates appear immediately on refresh (cache fallback if offline)
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(req).then((cached) => {
-        const netFetch = fetch(req)
-          .then((netRes) => {
-            if (netRes && netRes.ok) {
-              cache.put(req, netRes.clone()).catch(() => {});
-            }
-            return netRes;
-          })
-          .catch(() => cached);
-        return cached || netFetch;
-      })
+      fetch(req)
+        .then((netRes) => {
+          if (netRes && netRes.ok) {
+            cache.put(req, netRes.clone()).catch(() => {});
+          }
+          return netRes;
+        })
+        .catch(() => cache.match(req))
     )
   );
 });
