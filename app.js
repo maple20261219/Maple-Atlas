@@ -1540,27 +1540,29 @@
     let exitIdx = -1;
 
     if (routeContext) {
-      // 1. Match Exit portal (exact coordinate first, then target map id)
-      if (routeContext.outCoord) {
-        const [ox, oy] = routeContext.outCoord;
-        let bestD = 48;
-        for (let i = 0; i < portals.length; i++) {
-          const d = Math.hypot(portals[i][0] - ox, portals[i][1] - oy);
-          if (d < bestD) {
-            bestD = d;
-            exitIdx = i;
+      // 1. Match Exit portal only when departing through a physical doorway (not an NPC/taxi/mirror)
+      if (!routeContext.outIsNpc) {
+        if (routeContext.outCoord) {
+          const [ox, oy] = routeContext.outCoord;
+          let bestD = 48;
+          for (let i = 0; i < portals.length; i++) {
+            const d = Math.hypot(portals[i][0] - ox, portals[i][1] - oy);
+            if (d < bestD) {
+              bestD = d;
+              exitIdx = i;
+            }
           }
         }
-      }
-      if (exitIdx < 0 && routeContext.nextMapId != null) {
-        for (let i = 0; i < portals.length; i++) {
-          if (portals[i][3] === routeContext.nextMapId) {
-            exitIdx = i;
-            break;
+        if (exitIdx < 0 && routeContext.nextMapId != null) {
+          for (let i = 0; i < portals.length; i++) {
+            if (portals[i][3] === routeContext.nextMapId) {
+              exitIdx = i;
+              break;
+            }
           }
         }
+        if (exitIdx >= 0) roles[exitIdx] = "exit";
       }
-      if (exitIdx >= 0) roles[exitIdx] = "exit";
 
       // 2. Match Entry portal (exact arrival coordinate first, then prevMapId)
       if (routeContext.inCoord) {
@@ -1629,6 +1631,43 @@
     ctx.fillStyle = coreCol;
     ctx.fillRect(Math.round(px - iw / 2), Math.round(ry + (h - ih) / 2), iw, ih);
     ctx.restore();
+  }
+
+  function _drawNpcBeacon(ctx, px, py, compact) {
+    const cy = py - (compact ? 9 : 11);
+    const r = compact ? 7.5 : 9.5;
+    ctx.save();
+    // Soft radiant purple-gold halo
+    ctx.fillStyle = "rgba(192, 132, 252, 0.36)";
+    ctx.beginPath();
+    ctx.arc(px, cy, r + (compact ? 7 : 9), 0, Math.PI * 2);
+    ctx.fill();
+    // Crisp golden outer ring
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = compact ? 2 : 2.4;
+    ctx.beginPath();
+    ctx.arc(px, cy, r + 3, 0, Math.PI * 2);
+    ctx.stroke();
+    // Vivid violet pin body
+    ctx.fillStyle = "#9333ea";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = compact ? 1.8 : 2.2;
+    ctx.beginPath();
+    ctx.arc(px, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Bright gold center diamond
+    const dr = compact ? 3.2 : 4;
+    ctx.fillStyle = "#fef08a";
+    ctx.beginPath();
+    ctx.moveTo(px, cy - dr);
+    ctx.lineTo(px + dr, cy);
+    ctx.lineTo(px, cy + dr);
+    ctx.lineTo(px - dr, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return cy - r - 3;
   }
 
   function _drawGuideArrow(ctx, x1, y1, x2, y2) {
@@ -1761,27 +1800,34 @@
       _drawFloatingPill(ctx, ex, pillY, entryTxt, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", compact ? 10 : 11.5, cssW, cssH);
     }
 
-    // 4. Draw Prominent Glowing Orange-Red EXIT Portal LAST (always highest z-order!)
+    // 4. Draw Prominent Glowing EXIT Portal OR Non-Portal NPC/Ride/Mirror Beacon LAST (highest z-order!)
     if (exitScreen) {
       const [ox, oy] = exitScreen;
-      const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === info.exitIdx;
-      const w = compact ? 15 : (isFocus ? 20 : 17);
-      const h = compact ? 17 : (isFocus ? 22 : 20);
-      _drawSquareDoor(
-        ctx, ox, oy, w, h,
-        "#f97316",
-        "#ffffff",
-        "#fef08a",
-        compact ? 2.0 : 2.4,
-        "rgba(249, 115, 22, 0.36)",
-        "#fde047"
-      );
-      const nextShort = routeContext.nextMapName
-        ? (routeContext.nextMapName.length > 8 && compact ? routeContext.nextMapName.slice(0, 8) + "…" : routeContext.nextMapName)
-        : "下一图";
-      const exitTxt = compact ? `🟠 出 → ${nextShort}` : `🟠 走这里 → ${routeContext.nextMapName || "下一图"}`;
-      const pillY = oy - h - 14;
-      _drawFloatingPill(ctx, ox, pillY, exitTxt, "rgba(154, 52, 18, 0.96)", "#fde047", "#fffbeb", compact ? 10.5 : 12, cssW, cssH);
+      if (routeContext.outIsNpc) {
+        const topY = _drawNpcBeacon(ctx, ox, oy, compact);
+        const npcTxt = routeContext.outNpcLabel || "🟣 乘车/传送点";
+        const pillY = topY - (compact ? 11 : 13);
+        _drawFloatingPill(ctx, ox, pillY, npcTxt, "rgba(88, 28, 135, 0.96)", "#fde047", "#faf5ff", compact ? 10.5 : 12, cssW, cssH);
+      } else {
+        const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === info.exitIdx;
+        const w = compact ? 15 : (isFocus ? 20 : 17);
+        const h = compact ? 17 : (isFocus ? 22 : 20);
+        _drawSquareDoor(
+          ctx, ox, oy, w, h,
+          "#f97316",
+          "#ffffff",
+          "#fef08a",
+          compact ? 2.0 : 2.4,
+          "rgba(249, 115, 22, 0.36)",
+          "#fde047"
+        );
+        const nextShort = routeContext.nextMapName
+          ? (routeContext.nextMapName.length > 8 && compact ? routeContext.nextMapName.slice(0, 8) + "…" : routeContext.nextMapName)
+          : "下一图";
+        const exitTxt = compact ? `🟠 出 → ${nextShort}` : `🟠 走这里 → ${routeContext.nextMapName || "下一图"}`;
+        const pillY = oy - h - 14;
+        _drawFloatingPill(ctx, ox, pillY, exitTxt, "rgba(154, 52, 18, 0.96)", "#fde047", "#fffbeb", compact ? 10.5 : 12, cssW, cssH);
+      }
     }
   }
 
@@ -2094,7 +2140,14 @@
     _updateInfoBar(hit) {
       if (!hit) {
         if (this.portalOnly) {
-          this.infoBar.innerHTML = `<span>💡 <b>🟢 绿色方块 = 进图入口</b> · <b>🟠 橙色发光方块 = 下一图出口</b> · 其余无关传送门已淡化；点击任意传送门查看去向。</span>`;
+          const isNpc = Boolean(this.routeContext && this.routeContext.outIsNpc);
+          const hasIn = Boolean(this.routeContext && (this.routeContext.inCoord || this.routeContext.prevMapId != null));
+          const tips = [];
+          if (hasIn) tips.push(`<b>🟢 绿色方块 = 进图入口</b>`);
+          if (isNpc) tips.push(`<b>🟣 紫色发光圆点 = ${esc(this.routeContext.outNpcLabel || "乘车/传送NPC")}</b>`);
+          else if (this.routeContext && !this.routeContext.isDest) tips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
+          tips.push(`其余无关传送门已淡化`);
+          this.infoBar.innerHTML = `<span>💡 ${tips.join(" · ")}；点击任意传送门可查看去向。</span>`;
         } else {
           this.infoBar.innerHTML = `<span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>`;
         }
@@ -2568,9 +2621,11 @@
       prevMapId: stop.hasInPortal ? stop.fromMapId : null,
       prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
       nextMapId: stop.hasOutPortal ? stop.toMapId : null,
-      nextMapName: stop.hasOutPortal && nextNode ? nextNode.mn : "",
+      nextMapName: (stop.hasOutPortal || stop.hasOutNpc) && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
+      outIsNpc: Boolean(stop.hasOutNpc),
+      outNpcLabel: stop.outNpcLabel || "",
       isStart: stop.isStart,
       isDest: stop.isDest,
     };
@@ -2586,41 +2641,51 @@
       portalOnly: true,
     });
 
-    // Render clean portal summary list (Exit & Entry pinned first, NO monsters!)
+    // Render clean portal / transit-NPC summary list (NPC/Exit & Entry pinned first, NO monsters!)
     const pSlot = $("#routeModalPortalList");
-    if (pSlot && detail.p && detail.p.length) {
+    if (pSlot && ((detail.p && detail.p.length) || stop.hasOutNpc)) {
       const cls = _classifyRoutePortals(detail, routeContext);
-      const sortedIdx = detail.p
+      const sortedIdx = (detail.p || [])
         .map((p, idx) => ({ p, idx, role: cls.roles[idx] }))
         .filter((x) => x.role !== "other" || (x.p[3] !== 999999999 && x.p[3] !== nd.id))
         .sort((a, b) => {
           const rk = { exit: 0, entry: 1, other: 2 };
           return rk[a.role] - rk[b.role] || a.p[0] - b.p[0];
         });
-      if (sortedIdx.length) {
-        const rows = sortedIdx.map(({ p, role }) => {
-          const badge = role === "exit"
-            ? `<span class="badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fb923c">🟠 本步出口</span>`
-            : role === "entry"
-              ? `<span class="badge" style="background:#d1fae5;color:#065f46;border:1px solid #34d399">🟢 本步入口</span>`
-              : `<span class="badge b-reg" style="opacity:0.7">其他传送门</span>`;
-          const tNode = navNodes.get(p[3]);
-          const destNm = p[5] || (tNode ? tNode.mn : (role === "exit" && nextNode ? nextNode.mn : "特殊光门"));
-          return `
-            <tr style="${role === "other" ? "opacity:0.65" : "background:#fffbeb"}">
-              <td>${badge}</td>
-              <td style="font-weight:700;color:#0f172a">${esc(destNm)}</td>
-              <td style="color:#64748b;white-space:nowrap">(${p[0]}, ${p[1]})</td>
-            </tr>
-          `;
-        }).join("");
+      const rows = [];
+      if (stop.hasOutNpc && stop.outCoord) {
+        rows.push(`
+          <tr style="background:#faf5ff">
+            <td><span class="badge" style="background:#f3e8ff;color:#6b21a8;border:1px solid #c084fc">🟣 乘车/传送点</span></td>
+            <td style="font-weight:800;color:#581c87">${esc(stop.outNpcLabel)}${nextNode ? " → " + esc(nextNode.mn) : ""}</td>
+            <td style="color:#64748b;white-space:nowrap">(${stop.outCoord[0]}, ${stop.outCoord[1]})</td>
+          </tr>
+        `);
+      }
+      for (const { p, role } of sortedIdx) {
+        const badge = role === "exit"
+          ? `<span class="badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fb923c">🟠 本步出口</span>`
+          : role === "entry"
+            ? `<span class="badge" style="background:#d1fae5;color:#065f46;border:1px solid #34d399">🟢 本步入口</span>`
+            : `<span class="badge b-reg" style="opacity:0.7">其他传送门</span>`;
+        const tNode = navNodes.get(p[3]);
+        const destNm = p[5] || (tNode ? tNode.mn : (role === "exit" && nextNode ? nextNode.mn : "特殊光门"));
+        rows.push(`
+          <tr style="${role === "other" ? "opacity:0.65" : "background:#fffbeb"}">
+            <td>${badge}</td>
+            <td style="font-weight:700;color:#0f172a">${esc(destNm)}</td>
+            <td style="color:#64748b;white-space:nowrap">(${p[0]}, ${p[1]})</td>
+          </tr>
+        `);
+      }
+      if (rows.length) {
         pSlot.innerHTML = `
           <div class="section-box">
-            <div class="sec-head"><div class="sec-title">🚪 本图连通传送门 (${sortedIdx.length})</div></div>
+            <div class="sec-head"><div class="sec-title">🚪 本图导航点位与传送门 (${rows.length})</div></div>
             <div class="boss-table-wrap">
               <table class="detail-table">
-                <thead><tr><th>路线标记</th><th>通往地图</th><th>坐标</th></tr></thead>
-                <tbody>${rows}</tbody>
+                <thead><tr><th>路线标记</th><th>目标 / 去向</th><th>坐标</th></tr></thead>
+                <tbody>${rows.join("")}</tbody>
               </table>
             </div>
           </div>
@@ -3270,7 +3335,7 @@
           const labels = d.labels || [];
           const notes = d.notes || [];
           for (const e of d.edges || []) {
-            const [u, v, kind, li, cost, ni, inLi, sx, sy, tx, ty] = e;
+            const [u, v, kind, li, cost, ni, inLi, sx, sy, tx, ty, npcLi] = e;
             const arr = navAdj.get(u);
             if (arr) {
               arr.push({
@@ -3284,6 +3349,7 @@
                 sy: sy != null ? sy : null,
                 tx: tx != null ? tx : null,
                 ty: ty != null ? ty : null,
+                npcTag: npcLi != null && npcLi >= 0 ? labels[npcLi] : "",
               });
             }
           }
@@ -3788,9 +3854,11 @@
       prevMapId: stop.hasInPortal ? stop.fromMapId : null,
       prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
       nextMapId: stop.hasOutPortal ? stop.toMapId : null,
-      nextMapName: stop.hasOutPortal && nextNode ? nextNode.mn : "",
+      nextMapName: (stop.hasOutPortal || stop.hasOutNpc) && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
+      outIsNpc: Boolean(stop.hasOutNpc),
+      outNpcLabel: stop.outNpcLabel || "",
       isStart: stop.isStart,
       isDest: stop.isDest,
     };
@@ -3903,22 +3971,24 @@
     }
 
     const hasDetail = nd && nd.ck >= 0;
-    const showMiniCanvas = state.routeShowStepMaps && hasDetail && (stop.hasInPortal || stop.hasOutPortal);
+    const hasAnyMarker = stop.hasInPortal || stop.hasOutPortal || stop.hasOutNpc;
+    const showMiniCanvas = state.routeShowStepMaps && hasDetail && hasAnyMarker;
     const miniChips = [];
     if (stop.hasInPortal) miniChips.push(`<span>🟢 进</span>`);
-    if (stop.hasOutPortal) miniChips.push(`<span>🟠 出</span>`);
+    if (stop.hasOutNpc) miniChips.push(`<span>🟣 乘车/传送点</span>`);
+    else if (stop.hasOutPortal) miniChips.push(`<span>🟠 出</span>`);
     miniChips.push(`<span style="opacity:0.65">其余门已淡化</span>`);
 
     const miniMapHtml = showMiniCanvas ? `
-      <div class="r-mini-map-wrap" data-route-step="${stopIdx}" title="点击放大交互查看传送门">
+      <div class="r-mini-map-wrap" data-route-step="${stopIdx}" title="点击放大交互查看点位">
         <canvas class="r-mini-canvas" data-mini-step="${stopIdx}"></canvas>
         <div class="r-mini-legend-chip">${miniChips.join("")}</div>
-        <div class="r-mini-overlay-badge">🔍 点击放大传送门图</div>
+        <div class="r-mini-overlay-badge">🔍 点击放大点位图</div>
       </div>
     ` : "";
 
     const zoomBtn = hasDetail
-      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">${(stop.hasInPortal || stop.hasOutPortal) ? "🚪 看传送门图" : "🗺️ 看地图"}</button>`
+      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">${stop.hasOutNpc ? "📍 看乘车/传送点" : hasAnyMarker ? "🚪 看传送门图" : "🗺️ 看地图"}</button>`
       : "";
 
     return `
@@ -4251,18 +4321,19 @@
       return;
     }
 
-    // Helper: only treat an edge as a physical portal entry/exit when it actually walks through a doorway
-    // (excludes taxis, ships, cranes, dolphins, capsules, tower scrolls, carpets, and NPC guides!)
+    // Helper: distinguish physical doorway entry/exit vs non-portal NPC/ride/mirror departure!
     const isPortalEntry = (prevEd) => {
       if (!prevEd) return false;
+      if (prevEd.npcTag) return false; // arrived by taxi / mirror / ship / crane / dolphin / guide / stone -> no abrupt entry door!
       if (prevEd.kind <= 2) return true;
       return Boolean(prevEd.sx != null && prevEd.inLabel && !prevEd.inLabel.endsWith("落脚点"));
     };
     const isPortalExit = (ed) => {
-      if (!ed) return false;
+      if (!ed || ed.npcTag) return false;
       if (ed.kind <= 2) return true;
       return ed.sx != null;
     };
+    const isNpcDeparture = (ed) => Boolean(ed && ed.npcTag && ed.sx != null && ed.sy != null);
 
     // Build enriched stop array (0 .. N, including destination arrival map!)
     const steps = activeRes.steps;
@@ -4272,11 +4343,12 @@
       const prevSt = i > 0 ? steps[i - 1] : null;
       const prevEd = prevSt ? prevSt.edge : null;
       const hasInPortal = isPortalEntry(prevEd);
+      const hasOutNpc = isNpcDeparture(st.edge);
       const hasOutPortal = isPortalExit(st.edge);
       const inCoord = hasInPortal && prevEd.tx != null && prevEd.ty != null
         ? [prevEd.tx, prevEd.ty]
         : null;
-      const outCoord = hasOutPortal && st.edge.sx != null && st.edge.sy != null
+      const outCoord = (hasOutPortal || hasOutNpc) && st.edge.sx != null && st.edge.sy != null
         ? [st.edge.sx, st.edge.sy]
         : null;
       stops.push({
@@ -4287,6 +4359,8 @@
         prevEdge: prevEd,
         hasInPortal,
         hasOutPortal,
+        hasOutNpc,
+        outNpcLabel: hasOutNpc ? st.edge.npcTag : "",
         inLabel: hasInPortal ? prevEd.inLabel : "",
         inCoord,
         outCoord,
@@ -4304,6 +4378,8 @@
       prevEdge: lastStep.edge,
       hasInPortal: destHasInPortal,
       hasOutPortal: false,
+      hasOutNpc: false,
+      outNpcLabel: "",
       inLabel: destHasInPortal ? (lastStep.edge.inLabel || "") : "",
       inCoord: destHasInPortal && lastStep.edge.tx != null && lastStep.edge.ty != null ? [lastStep.edge.tx, lastStep.edge.ty] : null,
       outCoord: null,

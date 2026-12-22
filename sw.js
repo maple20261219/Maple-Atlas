@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20261222183401";
+const CACHE_NAME = "maple-atlas-20261222183921";
 const CORE_SHELL = [
   "./",
   "./index.html",
