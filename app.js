@@ -82,6 +82,11 @@
   const questById = new Map();
   const questAreaNames = new Map();
   const questChunkCache = new Map();
+  let navGraphData = null;
+  let navGraphPromise = null;
+  const navNodes = new Map();
+  const navAdj = new Map();
+  let navSearchList = [];
 
   const state = {
     tab: "maps",
@@ -91,6 +96,11 @@
       boss: "",
       quests: "",
     },
+    // Route Planner state
+    routeFromId: 100000000, // default: 射手村
+    routeToId: null,
+    routeMode: "fast", // "fast" | "regular"
+    routePickTarget: "to", // "from" | "to"
     // Maps filter
     mapCat: "recommended",
     mapWeak: "",
@@ -1252,6 +1262,7 @@
       `<span class="badge ${cat.cls}">${cat.text}</span>`,
       `<span>${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""}</span>`,
       mp.lc ? `<span>关联镜像副本: ${mp.lc} 个</span>` : "",
+      `<button type="button" class="route-cta-btn" data-route-to="${mp.id}">🧭 规划去这里的路线</button>`,
     ].join("");
 
     // Kick off all 3 parallel fetches immediately (chunk + minimap atlas + monster atlases)
@@ -2413,8 +2424,11 @@
     }
 
     // Step 1: Accept Quest
-    const startMapBtn = det.sm_id && mapById.has(det.sm_id)
-      ? `<button type="button" class="mini-map-link" data-jump-map="${det.sm_id}">🗺️ 看地图点位 →</button>`
+    const startMapBtn = det.sm_id
+      ? [
+          mapById.has(det.sm_id) ? `<button type="button" class="mini-map-link" data-jump-map="${det.sm_id}">🗺️ 看点位</button>` : "",
+          `<button type="button" class="route-cta-btn" data-route-to="${det.sm_id}">🧭 怎么去</button>`,
+        ].filter(Boolean).join(" ")
       : "";
     const startNpcText = q.sn
       ? `前往 <b>${esc(q.sm || "对应区域")}</b> 找 NPC <b>${esc(q.sn)}</b> 接取任务`
@@ -2541,8 +2555,11 @@
     const endNpcName = q.en || q.sn;
     const endMapName = q.em || q.sm;
     const endMapId = det.em_id || det.sm_id;
-    const endMapBtn = endMapId && mapById.has(endMapId)
-      ? `<button type="button" class="mini-map-link" data-jump-map="${endMapId}">🗺️ 看地图点位 →</button>`
+    const endMapBtn = endMapId
+      ? [
+          mapById.has(endMapId) ? `<button type="button" class="mini-map-link" data-jump-map="${endMapId}">🗺️ 看点位</button>` : "",
+          `<button type="button" class="route-cta-btn" data-route-to="${endMapId}">🧭 怎么去</button>`,
+        ].filter(Boolean).join(" ")
       : "";
     const endDesc = endNpcName
       ? (q.en && q.en !== q.sn
@@ -2599,6 +2616,458 @@
     `;
   }
 
+  // ==================== TAB 5: ROUTE PLANNER & DIJKSTRA ENGINE ====================
+  async function ensureNavGraph() {
+    if (navGraphData) return navGraphData;
+    if (!navGraphPromise) {
+      navGraphPromise = fetch("data/nav_graph.json")
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((d) => {
+          navGraphData = d;
+          navNodes.clear();
+          navAdj.clear();
+          const regKeys = d.reg_keys || [];
+          const regLabels = (DATA && DATA.regions) || {};
+          const list = [];
+          for (const n of d.nodes || []) {
+            const [id, rIdx, sn, mn, flags] = n;
+            const regKey = regKeys[rIdx] || "unknown";
+            const regCn = regLabels[regKey] || regKey;
+            const obj = {
+              id,
+              reg: regKey,
+              regCn,
+              sn: sn || "",
+              mn: mn || `地图 ${id}`,
+              isTown: Boolean(flags & 1),
+              hasMobs: Boolean(flags & 2),
+              isHub: Boolean(flags & 4),
+              _search: `${mn} ${sn} ${regCn}`.toLowerCase(),
+            };
+            navNodes.set(id, obj);
+            navAdj.set(id, []);
+            list.push(obj);
+          }
+          list.sort((a, b) => (b.isHub ? 1 : 0) - (a.isHub ? 1 : 0) || (b.isTown ? 1 : 0) - (a.isTown ? 1 : 0) || a.id - b.id);
+          navSearchList = list;
+
+          const labels = d.labels || [];
+          const notes = d.notes || [];
+          for (const e of d.edges || []) {
+            const [u, v, kind, li, cost, ni] = e;
+            const arr = navAdj.get(u);
+            if (arr) {
+              arr.push({
+                to: v,
+                kind,
+                label: li >= 0 ? labels[li] : "",
+                cost,
+                note: ni >= 0 ? notes[ni] : "",
+              });
+            }
+          }
+          return navGraphData;
+        })
+        .catch((err) => {
+          navGraphPromise = null;
+          throw err;
+        });
+    }
+    return navGraphPromise;
+  }
+
+  function formatDurationCn(sec) {
+    const s = Math.max(0, Math.round(sec));
+    if (s < 60) return `约 ${s} 秒`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem >= 10 ? `约 ${m} 分 ${rem} 秒` : `约 ${m} 分钟`;
+  }
+
+  function computeRoute(fromId, toId, allowShortcuts) {
+    if (!navNodes.has(fromId) || !navNodes.has(toId)) return null;
+    if (fromId === toId) return { cost: 0, steps: [] };
+
+    // Lightweight binary min-heap for fast <2ms Dijkstra across 1,623 nodes
+    const heap = [[0, fromId]];
+    const push = (item) => {
+      heap.push(item);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p][0] <= heap[i][0]) break;
+        const tmp = heap[p]; heap[p] = heap[i]; heap[i] = tmp;
+        i = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length > 0) {
+        heap[0] = last;
+        let i = 0;
+        while (true) {
+          let l = i * 2 + 1, r = l + 1, best = i;
+          if (l < heap.length && heap[l][0] < heap[best][0]) best = l;
+          if (r < heap.length && heap[r][0] < heap[best][0]) best = r;
+          if (best === i) break;
+          const tmp = heap[i]; heap[i] = heap[best]; heap[best] = tmp;
+          i = best;
+        }
+      }
+      return top;
+    };
+
+    const dist = new Map([[fromId, 0]]);
+    const prev = new Map();
+
+    while (heap.length > 0) {
+      const [d, u] = pop();
+      if (u === toId) break;
+      if (d > (dist.get(u) ?? Infinity)) continue;
+      const edges = navAdj.get(u);
+      if (!edges) continue;
+      for (let i = 0; i < edges.length; i++) {
+        const ed = edges[i];
+        if (!allowShortcuts && ed.kind === 5) continue;
+        const nd = d + ed.cost;
+        if (nd < (dist.get(ed.to) ?? Infinity)) {
+          dist.set(ed.to, nd);
+          prev.set(ed.to, { from: u, edge: ed });
+          push([nd, ed.to]);
+        }
+      }
+    }
+
+    if (!dist.has(toId)) return null;
+    const steps = [];
+    let cur = toId;
+    while (cur !== fromId) {
+      const rec = prev.get(cur);
+      if (!rec) return null;
+      steps.push({ from: rec.from, to: cur, edge: rec.edge });
+      cur = rec.from;
+    }
+    steps.reverse();
+    return { cost: dist.get(toId), steps };
+  }
+
+  function renderQuickHubChips() {
+    const wrap = $("#routeQuickHubs");
+    if (!wrap || !navGraphData) return;
+    wrap.innerHTML = (navGraphData.hubs || []).map((h) => {
+      const cls = h.id === state.routeFromId ? " is-from" : h.id === state.routeToId ? " is-to" : "";
+      return `<button type="button" class="hub-chip${cls}" data-rhub="${h.id}">${esc(h.name)}</button>`;
+    }).join("");
+  }
+
+  function syncRouteInputsFromState() {
+    const fi = $("#routeFromInput");
+    const ti = $("#routeToInput");
+    if (fi && state.routeFromId != null && navNodes.has(state.routeFromId)) {
+      const n = navNodes.get(state.routeFromId);
+      fi.value = n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
+    }
+    if (ti && state.routeToId != null && navNodes.has(state.routeToId)) {
+      const n = navNodes.get(state.routeToId);
+      ti.value = n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
+    }
+    $$("#routeModeGroup .rm-btn").forEach((b) => b.classList.toggle("active", b.dataset.rmode === state.routeMode));
+    $$(".rt-btn").forEach((b) => b.classList.toggle("active", b.dataset.rtarget === state.routePickTarget));
+    renderQuickHubChips();
+  }
+
+  function renderRouteDropdown(which, rawQuery) {
+    const drop = $(which === "from" ? "#routeFromDrop" : "#routeToDrop");
+    if (!drop || !navGraphData) return;
+    const q = (rawQuery || "").trim().toLowerCase();
+    const rows = [];
+
+    if (!q) {
+      // Show curated popular hubs when focused empty
+      for (const h of (navGraphData.hubs || []).slice(0, 14)) {
+        const nd = navNodes.get(h.id);
+        if (!nd) continue;
+        rows.push(`
+          <button type="button" class="route-opt" data-rpick="${which}" data-rmap="${nd.id}">
+            <span class="route-opt-main">
+              <span>🏙️</span>
+              <span class="route-opt-name">${esc(nd.mn)}</span>
+            </span>
+            <span class="route-opt-sub">${esc(h.area)}</span>
+          </button>
+        `);
+      }
+    } else {
+      // 1. Match navigable maps (towns/hubs & exact matches prioritized)
+      const mapMatches = [];
+      for (const nd of navSearchList) {
+        if (nd._search.includes(q)) mapMatches.push(nd);
+      }
+      mapMatches.sort((a, b) => {
+        const ae = a.mn.toLowerCase() === q ? 1 : 0;
+        const be = b.mn.toLowerCase() === q ? 1 : 0;
+        if (be !== ae) return be - ae;
+        const as = a.mn.toLowerCase().startsWith(q) ? 1 : 0;
+        const bs = b.mn.toLowerCase().startsWith(q) ? 1 : 0;
+        if (bs !== as) return bs - as;
+        return (b.isHub ? 1 : 0) - (a.isHub ? 1 : 0) || (b.isTown ? 1 : 0) - (a.isTown ? 1 : 0) || (b.hasMobs ? 1 : 0) - (a.hasMobs ? 1 : 0);
+      });
+
+      for (const nd of mapMatches.slice(0, 10)) {
+        const ico = nd.isTown ? "🏙️" : nd.hasMobs ? "⚔️" : "🗺️";
+        rows.push(`
+          <button type="button" class="route-opt" data-rpick="${which}" data-rmap="${nd.id}">
+            <span class="route-opt-main">
+              <span>${ico}</span>
+              <span class="route-opt-name">${esc(nd.mn)}</span>
+            </span>
+            <span class="route-opt-sub">${esc(nd.sn || nd.regCn)}</span>
+          </button>
+        `);
+      }
+
+      // 2. For Destination box, ALSO suggest top spawn maps when user types a monster name!
+      if (which === "to" && DATA && DATA.mobs) {
+        const mobMatches = [];
+        for (const m of DATA.mobs) {
+          if (m.maps && m.maps.length && m._search.includes(q)) {
+            mobMatches.push(m);
+          }
+        }
+        mobMatches.sort((a, b) => (b.n.toLowerCase() === q ? 1 : 0) - (a.n.toLowerCase() === q ? 1 : 0) || (b.mc || 0) - (a.mc || 0));
+        for (const m of mobMatches.slice(0, 5)) {
+          const topEntry = m.maps.find(([mid]) => navNodes.has(mid));
+          if (!topEntry) continue;
+          const [mid, cnt] = topEntry;
+          const nd = navNodes.get(mid);
+          rows.push(`
+            <button type="button" class="route-opt" data-rpick="to" data-rmap="${nd.id}">
+              <span class="route-opt-main">
+                ${renderSpriteHtml(m, "xs")}
+                <span class="route-opt-name">刷「${esc(m.n)}」→ ${esc(nd.mn)}</span>
+              </span>
+              <span class="route-opt-sub">×${cnt}点 · ${esc(nd.sn || nd.regCn)}</span>
+            </button>
+          `);
+        }
+      }
+    }
+
+    if (rows.length) {
+      drop.innerHTML = rows.join("");
+      drop.hidden = false;
+    } else {
+      drop.innerHTML = `<div style="padding:10px;font-size:12.5px;color:#64748b;text-align:center">未找到匹配地图，试试输入城镇或地图关键字</div>`;
+      drop.hidden = false;
+    }
+  }
+
+  function closeRouteDropdowns() {
+    const fd = $("#routeFromDrop");
+    const td = $("#routeToDrop");
+    if (fd) fd.hidden = true;
+    if (td) td.hidden = true;
+  }
+
+  function _towerKey(mapName) {
+    if (!mapName) return "";
+    if (mapName.startsWith("通天塔<")) return "通天塔";
+    if (mapName.startsWith("玩具塔") && mapName.includes("层")) return "玩具塔";
+    return "";
+  }
+
+  function _buildRouteStepHtml(stepNum, st) {
+    const uNode = navNodes.get(st.from);
+    const vNode = navNodes.get(st.to);
+    const ed = st.edge;
+    const isShip = ed.kind === 3;
+    const isFast = ed.kind === 4;
+    const isShortcut = ed.kind === 5;
+    const rowCls = isShortcut ? "is-shortcut" : isShip ? "is-transit" : isFast ? "is-fast" : "";
+
+    const actionText = ed.kind <= 2
+      ? `进入【${ed.label || "传送门"}】→ ${vNode ? vNode.mn : ""}`
+      : `${ed.label}`;
+
+    const mapBtn = mapById.has(st.from)
+      ? `<button type="button" class="mini-map-link" data-jump-map="${st.from}">📍 看点位图</button>`
+      : "";
+
+    return `
+      <div class="r-step ${rowCls}">
+        <span class="r-step-idx">${stepNum}</span>
+        <div class="r-step-body">
+          <div class="r-step-top">
+            <span class="r-map-name">${esc(uNode ? uNode.mn : String(st.from))}</span>
+            ${uNode && uNode.sn ? `<span class="badge b-reg">${esc(uNode.sn)}</span>` : ""}
+            <span class="r-action-pill">${esc(actionText)}</span>
+            ${mapBtn}
+          </div>
+          ${ed.note ? `<div class="r-step-note">💡 ${esc(ed.note)}</div>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRouteResult() {
+    const box = $("#routeResultBox");
+    if (!box || !navGraphData) return;
+
+    if (state.routeFromId == null || state.routeToId == null) {
+      box.innerHTML = `
+        <div class="route-result-card" style="text-align:center;color:#64748b;padding:22px 14px">
+          <div style="font-size:14px;font-weight:700;color:#1e3a5f;margin-bottom:5px">请选择起点和终点地图（可点上方主城胶囊或下方大区交通图）</div>
+          <div style="font-size:12.5px">示例：从 <b>射手村</b> → <b>被遗忘的龙之巢穴</b>（自动对比「魔法种子 2分钟」与「常规坐船 34分钟」）</div>
+        </div>
+      `;
+      return;
+    }
+
+    const fromNode = navNodes.get(state.routeFromId);
+    const toNode = navNodes.get(state.routeToId);
+    if (!fromNode || !toNode) return;
+
+    if (state.routeFromId === state.routeToId) {
+      box.innerHTML = `<div class="route-result-card"><div class="rr-title">🏁 起点和终点相同：<b>${esc(fromNode.mn)}</b>，已在目的地！</div></div>`;
+      return;
+    }
+
+    const fastRes = computeRoute(state.routeFromId, state.routeToId, true);
+    const regRes = computeRoute(state.routeFromId, state.routeToId, false);
+    const activeRes = state.routeMode === "fast" ? (fastRes || regRes) : (regRes || fastRes);
+
+    if (!activeRes) {
+      box.innerHTML = `
+        <div class="route-result-card">
+          <div style="color:#b91c1c;font-weight:700;margin-bottom:4px">暂未找到从「${esc(fromNode.mn)}」到「${esc(toNode.mn)}」的连通路线</div>
+          <div style="font-size:12.5px;color:#64748b">可能是特殊活动地图、单向出岛（如返回彩虹岛）或仅限任务/副本 NPC 传送的独立空间。</div>
+        </div>
+      `;
+      return;
+    }
+
+    const sameRoute = Boolean(
+      fastRes && regRes &&
+      fastRes.steps.length === regRes.steps.length &&
+      fastRes.cost === regRes.cost
+    );
+
+    const compareHtml = (!sameRoute && fastRes && regRes) ? `
+      <div class="rr-compare-bar">
+        <button type="button" class="rr-cmp-btn${state.routeMode === "fast" ? " active" : ""}" data-rmode="fast">
+          ⚡ 最快捷径：${fastRes.steps.length} 步 · ${formatDurationCn(fastRes.cost)}（含魔法种子/出租车/塔卷等）
+        </button>
+        <button type="button" class="rr-cmp-btn${state.routeMode === "regular" ? " active" : ""}" data-rmode="regular">
+          🚢 常规路线：${regRes.steps.length} 步 · ${formatDurationCn(regRes.cost)}（免消耗道具）
+        </button>
+      </div>
+    ` : "";
+
+    const transitCount = activeRes.steps.filter((s) => s.edge.kind >= 3).length;
+
+    // Build step list with automatic collapsible folding for consecutive long tower climbs (>= 4 floors)
+    const stepsHtml = [];
+    const steps = activeRes.steps;
+    let i = 0;
+    while (i < steps.length) {
+      const tk = steps[i].edge.kind <= 2 ? _towerKey((navNodes.get(steps[i].from) || {}).mn) : "";
+      if (tk) {
+        let j = i;
+        while (j < steps.length && steps[j].edge.kind <= 2 && _towerKey((navNodes.get(steps[j].from) || {}).mn) === tk) {
+          j++;
+        }
+        if (j - i >= 4) {
+          const firstFrom = navNodes.get(steps[i].from);
+          const lastTo = navNodes.get(steps[j - 1].to);
+          const tip = tk === "通天塔"
+            ? "通天塔提示：20层~8层回城→天空之城；7层~地下2层回城→冰峰雪域；出地下2层回城→水下世界。"
+            : "玩具塔提示：100层~56层回城→玩具城；55层~1层回城→地球防御本部。";
+          const inner = [];
+          for (let k = i; k < j; k++) {
+            inner.push(_buildRouteStepHtml(k + 1, steps[k]));
+          }
+          stepsHtml.push(`
+            <details class="r-tower-group">
+              <summary>🗼 连续沿「${tk}」通行 ${j - i} 层（${esc(firstFrom.mn)} → ${esc(lastTo.mn)}）· 点击展开逐层明细</summary>
+              <div class="r-step-note" style="margin-top:5px">💡 ${tip}</div>
+              <div class="r-tower-inner">${inner.join("")}</div>
+            </details>
+          `);
+          i = j;
+          continue;
+        }
+      }
+      stepsHtml.push(_buildRouteStepHtml(i + 1, steps[i]));
+      i++;
+    }
+
+    const destMapBtn = mapById.has(toNode.id)
+      ? `<button type="button" class="mini-map-link" data-jump-map="${toNode.id}">📍 查看终点刷怪点位图</button>`
+      : "";
+
+    stepsHtml.push(`
+      <div class="r-step is-dest">
+        <span class="r-step-idx">终</span>
+        <div class="r-step-body">
+          <div class="r-step-top">
+            <span class="r-map-name">🏁 抵达终点：${esc(toNode.mn)}</span>
+            ${toNode.sn ? `<span class="badge b-reg">${esc(toNode.sn)}</span>` : ""}
+            ${destMapBtn}
+          </div>
+        </div>
+      </div>
+    `);
+
+    box.innerHTML = `
+      <div class="route-result-card">
+        <div class="rr-summary-head">
+          <div class="rr-title">
+            <span>${esc(fromNode.mn)}</span>
+            <span style="color:#0284c7">→</span>
+            <span>${esc(toNode.mn)}</span>
+          </div>
+          <div class="rr-metrics">
+            <span class="badge b-cat-normal">共 ${steps.length} 步</span>
+            <span class="badge b-score">⏱ ${formatDurationCn(activeRes.cost)}</span>
+            ${transitCount > 0 ? `<span class="badge b-boss">🚢 含 ${transitCount} 次交通/快捷换乘</span>` : `<span class="badge b-reg">🚶 纯步行直达</span>`}
+          </div>
+        </div>
+        ${compareHtml}
+        <div class="route-steps">${stepsHtml.join("")}</div>
+      </div>
+    `;
+  }
+
+  async function renderRouteView() {
+    const box = $("#routeResultBox");
+    if (!navGraphData) {
+      if (box) {
+        box.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载全服 1,600+ 地图传送门与跨大区交通网...</div></div>`;
+      }
+      try {
+        await ensureNavGraph();
+      } catch (err) {
+        if (box) box.innerHTML = `<div class="empty">导航数据加载失败：${esc(err.message)}</div>`;
+        return;
+      }
+      if (state.tab !== "route") return;
+    }
+    syncRouteInputsFromState();
+    renderRouteResult();
+  }
+
+  async function planRouteToMap(destMapId) {
+    closeAllModals(true);
+    state.routeToId = Number(destMapId);
+    if (state.routeFromId == null) state.routeFromId = 100000000;
+    switchTab("route");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   function closeAllModals(clearHash = true) {
     $("#mapModal").classList.remove("open");
     $("#mobModal").classList.remove("open");
@@ -2633,6 +3102,7 @@
     else if (state.tab === "mobs") renderMobsView();
     else if (state.tab === "boss") renderBossView();
     else if (state.tab === "quests") renderQuestsView();
+    else if (state.tab === "route") renderRouteView();
     else if (state.tab === "finder") renderFinderView();
   }
 
@@ -2696,6 +3166,88 @@
       if (e.target.classList.contains("modal-mask")) {
         closeAllModals(true);
         return;
+      }
+
+      // One-click "规划去这里的路线" from Map/Quest modals
+      const routeToBtn = e.target.closest("[data-route-to]");
+      if (routeToBtn) {
+        e.stopPropagation();
+        planRouteToMap(Number(routeToBtn.dataset.routeTo));
+        return;
+      }
+
+      // Route Planner dropdown option pick
+      const rpick = e.target.closest("[data-rpick]");
+      if (rpick) {
+        const which = rpick.dataset.rpick;
+        const mid = Number(rpick.dataset.rmap);
+        if (which === "from") state.routeFromId = mid;
+        else state.routeToId = mid;
+        closeRouteDropdowns();
+        syncRouteInputsFromState();
+        renderRouteResult();
+        return;
+      }
+
+      // Route Planner quick hub chip or interactive SVG hub click
+      const rhub = e.target.closest("[data-rhub],[data-hub-id]");
+      if (rhub) {
+        const mid = Number(rhub.dataset.rhub || rhub.dataset.hubId);
+        if (state.routePickTarget === "from") {
+          state.routeFromId = mid;
+          state.routePickTarget = "to";
+        } else {
+          state.routeToId = mid;
+        }
+        closeRouteDropdowns();
+        syncRouteInputsFromState();
+        renderRouteResult();
+        if (rhub.dataset.hubId) {
+          const card = document.querySelector(".route-planner-card");
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        return;
+      }
+
+      // Route mode toggle (in toolbar or comparison bar)
+      const rmode = e.target.closest("[data-rmode]");
+      if (rmode) {
+        state.routeMode = rmode.dataset.rmode;
+        syncRouteInputsFromState();
+        renderRouteResult();
+        return;
+      }
+
+      // Route quick-pick target toggle (起点 / 终点)
+      const rtBtn = e.target.closest("[data-rtarget]");
+      if (rtBtn) {
+        state.routePickTarget = rtBtn.dataset.rtarget;
+        syncRouteInputsFromState();
+        return;
+      }
+
+      // Route input clear buttons
+      const rclear = e.target.closest("[data-rclear]");
+      if (rclear) {
+        const w = rclear.dataset.rclear;
+        if (w === "from") {
+          state.routeFromId = null;
+          const el = $("#routeFromInput");
+          if (el) { el.value = ""; el.focus(); }
+        } else {
+          state.routeToId = null;
+          const el = $("#routeToInput");
+          if (el) { el.value = ""; el.focus(); }
+        }
+        renderRouteDropdown(w, "");
+        renderQuickHubChips();
+        renderRouteResult();
+        return;
+      }
+
+      // Close route dropdowns when clicking outside combo
+      if (!e.target.closest(".route-combo")) {
+        closeRouteDropdowns();
       }
 
       // Jump map link inside mob cards/modals/portals
@@ -2870,6 +3422,39 @@
       state.bossWeak = btn.dataset.weak;
       renderBossView();
     });
+
+    // Route Planner dual inputs & swap button
+    const rFromIn = $("#routeFromInput");
+    const rToIn = $("#routeToInput");
+    if (rFromIn) {
+      rFromIn.addEventListener("focus", () => {
+        state.routePickTarget = "from";
+        syncRouteInputsFromState();
+        renderRouteDropdown("from", rFromIn.value.includes("(") ? "" : rFromIn.value);
+      });
+      rFromIn.addEventListener("input", () => renderRouteDropdown("from", rFromIn.value));
+    }
+    if (rToIn) {
+      rToIn.addEventListener("focus", () => {
+        state.routePickTarget = "to";
+        syncRouteInputsFromState();
+        renderRouteDropdown("to", rToIn.value.includes("(") ? "" : rToIn.value);
+      });
+      rToIn.addEventListener("input", () => renderRouteDropdown("to", rToIn.value));
+    }
+    const rSwap = $("#routeSwapBtn");
+    if (rSwap) {
+      rSwap.addEventListener("click", () => {
+        const tmp = state.routeFromId;
+        state.routeFromId = state.routeToId;
+        state.routeToId = tmp;
+        const fi = $("#routeFromInput"), ti = $("#routeToInput");
+        if (fi && state.routeFromId == null) fi.value = "";
+        if (ti && state.routeToId == null) ti.value = "";
+        syncRouteInputsFromState();
+        renderRouteResult();
+      });
+    }
 
     // Quest filters
     $("#questScopeChips").addEventListener("click", (e) => {

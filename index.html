@@ -61,8 +61,12 @@
           <span class="dtab-ico">📜</span>
           <span class="dtab-txt"><b>任务攻略</b><small>步骤 · 前置链</small></span>
         </button>
-        <button type="button" class="dtab" data-tab="finder">
+        <button type="button" class="dtab" data-tab="route">
           <span class="dtab-ico">🧭</span>
+          <span class="dtab-txt"><b>路径规划</b><small>查路线 · 坐船转乘</small></span>
+        </button>
+        <button type="button" class="dtab" data-tab="finder">
+          <span class="dtab-ico">🎯</span>
           <span class="dtab-txt"><b>职业找图</b><small>按等级智能推荐</small></span>
         </button>
       </nav>
@@ -321,7 +325,276 @@
       </div>
     </section>
 
-    <!-- TAB 5: Class & Level Smart Map Finder -->
+    <!-- TAB 5: Inter-Region & Map Route Planner -->
+    <section class="view" id="view-route" hidden>
+      <div class="view-banner theme-route">
+        <span class="vb-title">🧭 全服路径规划 & 跨大区交通导航</span>
+        <span class="vb-desc">输入<b>起点</b>和<b>终点</b>（终点也可直接搜怪物名自动定位最多刷怪图），精确指引每张图该进哪个传送门，以及跨大区坐船、乘鹤、海豚、魔法种子与电梯换乘。</span>
+      </div>
+
+      <div class="route-planner-card">
+        <div class="route-inputs-grid">
+          <div class="route-field">
+            <label class="route-label" for="routeFromInput"><span class="rf-dot start">起</span> 起点地图</label>
+            <div class="route-combo">
+              <input type="search" id="routeFromInput" autocomplete="off" placeholder="输入起点地图/城镇（如：射手村 / 天空之城 / 玩具城）" />
+              <button type="button" class="route-clear-btn" data-rclear="from" aria-label="清空起点">×</button>
+              <div class="route-dropdown" id="routeFromDrop" hidden></div>
+            </div>
+          </div>
+
+          <button type="button" class="route-swap-btn" id="routeSwapBtn" title="互换起点与终点">⇄</button>
+
+          <div class="route-field">
+            <label class="route-label" for="routeToInput"><span class="rf-dot end">终</span> 终点地图（或搜怪物名）</label>
+            <div class="route-combo">
+              <input type="search" id="routeToInput" autocomplete="off" placeholder="输入终点地图或怪物名（如：被遗忘的龙之巢穴 / 老骷髅龙 / 冰峰雪域）" />
+              <button type="button" class="route-clear-btn" data-rclear="to" aria-label="清空终点">×</button>
+              <div class="route-dropdown" id="routeToDrop" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="route-toolbar">
+          <div class="route-mode-group" id="routeModeGroup">
+            <button type="button" class="rm-btn active" data-rmode="fast">⚡ 最快推荐（含魔法种子/出租车/塔卷/小盒）</button>
+            <button type="button" class="rm-btn" data-rmode="regular">🚢 常规步行/坐船（免道具）</button>
+          </div>
+          <div class="route-pick-target">
+            <span>点下方主城填入：</span>
+            <button type="button" class="rt-btn" data-rtarget="from">起点</button>
+            <button type="button" class="rt-btn active" data-rtarget="to">终点</button>
+          </div>
+        </div>
+
+        <div class="route-hubs-wrap" id="routeQuickHubs"></div>
+      </div>
+
+      <!-- Computed Route Output -->
+      <div id="routeResultBox"></div>
+
+      <!-- Interactive Cross-Region Transit Overview Diagram -->
+      <div class="transit-map-card">
+        <div class="tm-head">
+          <div>
+            <h3 class="tm-title">🗺️ 跨大区交通总览图（点击任意主城直接填入路径规划）</h3>
+            <div class="tm-sub">包含坐船班次/候船时间、魔法种子、霍夫卡通道、乘鹤、海豚、骆驼中巴、飞毯、电梯及通天塔/玩具塔回城分界</div>
+          </div>
+        </div>
+
+        <div class="tm-svg-wrap">
+          <svg class="transit-svg" id="transitSvg" viewBox="0 0 980 560" role="img" aria-label="跨大区交通总览图">
+            <defs>
+              <marker id="arr-ship" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+              </marker>
+              <marker id="arr-fast" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
+              </marker>
+              <marker id="arr-short" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+              </marker>
+              <marker id="arr-walk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            <!-- Edges -->
+            <!-- 彩虹岛 -> 金银岛 (单向) -->
+            <line x1="210" y1="68" x2="352" y2="68" stroke="#64748b" stroke-width="2" marker-end="url(#arr-walk)" />
+            <text x="281" y="60" text-anchor="middle" class="svg-elbl walk">出岛(单向)</text>
+
+            <!-- 金银岛 <-> 天空之城 (坐船 20min) -->
+            <line x1="425" y1="100" x2="425" y2="195" stroke="#2563eb" stroke-width="2.4" marker-start="url(#arr-ship)" marker-end="url(#arr-ship)" />
+            <rect x="355" y="122" width="140" height="50" rx="6" class="svg-lbg ship" />
+            <text x="425" y="137" text-anchor="middle" class="svg-elbl ship">🚢 坐船 20min/班</text>
+            <text x="425" y="152" text-anchor="middle" class="svg-esub">5分候船+15分行船</text>
+            <text x="425" y="165" text-anchor="middle" class="svg-esub warn">小心蝙蝠魔!</text>
+
+            <!-- 金银岛 <-> 神木村 (魔法种子) -->
+            <line x1="358" y1="88" x2="216" y2="210" stroke="#d97706" stroke-width="2.4" stroke-dasharray="6 3" marker-start="url(#arr-short)" marker-end="url(#arr-short)" />
+            <rect x="205" y="114" width="132" height="40" rx="6" class="svg-lbg short" />
+            <text x="271" y="130" text-anchor="middle" class="svg-elbl short">🌱 魔法种子 3w</text>
+            <text x="271" y="144" text-anchor="middle" class="svg-esub">密林北郊↔西边境界</text>
+
+            <!-- 金银岛 <-> 地球防御本部 (霍夫卡) -->
+            <line x1="498" y1="68" x2="778" y2="68" stroke="#d97706" stroke-width="2.2" stroke-dasharray="6 3" marker-start="url(#arr-short)" marker-end="url(#arr-short)" />
+            <rect x="556" y="42" width="166" height="44" rx="6" class="svg-lbg short" />
+            <text x="639" y="59" text-anchor="middle" class="svg-elbl short">🚪 霍夫卡通道 (22h)</text>
+            <text x="639" y="74" text-anchor="middle" class="svg-esub">诺特勒斯航海室↔司令室</text>
+
+            <!-- 阿里安特 -> 金银岛 (单向飞毯) -->
+            <path d="M 88 370 L 38 370 L 38 118 L 355 76" fill="none" stroke="#0f766e" stroke-width="2.2" marker-end="url(#arr-fast)" />
+            <rect x="12" y="116" width="136" height="44" rx="6" class="svg-lbg fast" />
+            <text x="80" y="133" text-anchor="middle" class="svg-elbl fast">🧞 飞毯(单向秒到)</text>
+            <text x="80" y="148" text-anchor="middle" class="svg-esub">流浪团之地·卡乐卡萨</text>
+
+            <!-- 天空之城 <-> 神木村 (坐船 10min) -->
+            <line x1="350" y1="232" x2="230" y2="232" stroke="#2563eb" stroke-width="2.4" marker-start="url(#arr-ship)" marker-end="url(#arr-ship)" />
+            <text x="290" y="224" text-anchor="middle" class="svg-elbl ship">🚢 10min/班</text>
+            <text x="290" y="247" text-anchor="middle" class="svg-esub">5分候+5分行</text>
+
+            <!-- 天空之城 <-> 玩具城 (坐船 10min) -->
+            <line x1="500" y1="232" x2="780" y2="232" stroke="#2563eb" stroke-width="2.4" marker-start="url(#arr-ship)" marker-end="url(#arr-ship)" />
+            <rect x="580" y="212" width="122" height="36" rx="6" class="svg-lbg ship" />
+            <text x="641" y="227" text-anchor="middle" class="svg-elbl ship">🚢 坐船 10min/班</text>
+            <text x="641" y="241" text-anchor="middle" class="svg-esub">5分候船+5分行船</text>
+
+            <!-- 天空之城 <-> 阿里安特 (坐船 10min) -->
+            <line x1="365" y1="264" x2="205" y2="356" stroke="#2563eb" stroke-width="2.2" marker-start="url(#arr-ship)" marker-end="url(#arr-ship)" />
+            <rect x="214" y="286" width="110" height="34" rx="6" class="svg-lbg ship" />
+            <text x="269" y="300" text-anchor="middle" class="svg-elbl ship">🚢 10min/班</text>
+            <text x="269" y="313" text-anchor="middle" class="svg-esub">5分候+5分行</text>
+
+            <!-- 天空之城 <-> 武陵 (乘鹤 1m20s) -->
+            <line x1="418" y1="268" x2="418" y2="352" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <rect x="356" y="294" width="124" height="34" rx="6" class="svg-lbg fast" />
+            <text x="418" y="308" text-anchor="middle" class="svg-elbl fast">🕊️ 乘鹤 1分20秒</text>
+            <text x="418" y="321" text-anchor="middle" class="svg-esub">随到随乘</text>
+
+            <!-- 天空之城 <-> 冰峰雪域 (通天塔) -->
+            <line x1="482" y1="262" x2="585" y2="354" stroke="#64748b" stroke-width="2.2" marker-start="url(#arr-walk)" marker-end="url(#arr-walk)" />
+            <text x="560" y="303" text-anchor="middle" class="svg-elbl walk">🗼 通天塔/塔卷</text>
+
+            <!-- 冰峰雪域 <-> 水下世界 (通天塔地下2层) -->
+            <line x1="654" y1="406" x2="778" y2="482" stroke="#64748b" stroke-width="2.2" marker-start="url(#arr-walk)" marker-end="url(#arr-walk)" />
+            <text x="692" y="458" text-anchor="middle" class="svg-elbl walk">通天塔地下2层</text>
+
+            <!-- 地球防御本部 <-> 玩具城 (玩具塔 / 小盒) -->
+            <line x1="850" y1="100" x2="850" y2="200" stroke="#64748b" stroke-width="2.2" marker-start="url(#arr-walk)" marker-end="url(#arr-walk)" />
+            <rect x="768" y="124" width="164" height="48" rx="6" class="svg-lbg walk" />
+            <text x="850" y="139" text-anchor="middle" class="svg-elbl walk">🗼 玩具塔 / 塔卷 / 小盒</text>
+            <text x="850" y="153" text-anchor="middle" class="svg-esub">100~56层回城→玩具城</text>
+            <text x="850" y="166" text-anchor="middle" class="svg-esub">55~1层回城→防卫本部</text>
+
+            <!-- 玩具城 <-> 童话村 (电梯 1min) -->
+            <line x1="850" y1="264" x2="850" y2="352" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <rect x="780" y="290" width="140" height="36" rx="6" class="svg-lbg fast" />
+            <text x="850" y="305" text-anchor="middle" class="svg-elbl fast">🛗 赫丽奥斯电梯 1m</text>
+            <text x="850" y="319" text-anchor="middle" class="svg-esub">亦可用移动小盒</text>
+
+            <!-- 童话村 <-> 水下世界 (下井 / 海豚) -->
+            <line x1="850" y1="408" x2="850" y2="474" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <rect x="774" y="424" width="152" height="36" rx="6" class="svg-lbg fast" />
+            <text x="850" y="439" text-anchor="middle" class="svg-elbl fast">🐬 海豚(矩形) / 下井</text>
+            <text x="850" y="453" text-anchor="middle" class="svg-esub">随到随坐 · 秒到</text>
+
+            <!-- 武陵 <-> 百草堂 (乘鹤秒到) -->
+            <line x1="418" y1="408" x2="418" y2="474" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <text x="466" y="446" text-anchor="middle" class="svg-elbl fast">🕊️ 乘鹤秒到</text>
+
+            <!-- 百草堂 <-> 水下世界 (海豚秒到) -->
+            <line x1="492" y1="504" x2="774" y2="504" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <rect x="556" y="486" width="154" height="34" rx="6" class="svg-lbg fast" />
+            <text x="633" y="501" text-anchor="middle" class="svg-elbl fast">🐬 海豚出租车 · 秒到</text>
+            <text x="633" y="514" text-anchor="middle" class="svg-esub">百草堂呼啸的大海↔水下</text>
+
+            <!-- 阿里安特 <-> 玛加提亚 (骆驼中巴秒到) -->
+            <line x1="158" y1="408" x2="158" y2="474" stroke="#0f766e" stroke-width="2.4" marker-start="url(#arr-fast)" marker-end="url(#arr-fast)" />
+            <rect x="82" y="424" width="152" height="36" rx="6" class="svg-lbg fast" />
+            <text x="158" y="439" text-anchor="middle" class="svg-elbl fast">🐪 骆驼中巴 · 秒到</text>
+            <text x="158" y="453" text-anchor="middle" class="svg-esub">北门外↔沙哈地带1</text>
+
+            <!-- Hub Nodes (clickable -> fills Start/End) -->
+            <g class="svg-hub" data-hub-id="10000" transform="translate(88, 42)">
+              <rect width="120" height="52" rx="26" class="hub-box muted" />
+              <text x="60" y="24" text-anchor="middle" class="hub-name">彩虹岛</text>
+              <text x="60" y="40" text-anchor="middle" class="hub-sub">新手起点</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="100000000" transform="translate(356, 38)">
+              <rect width="138" height="58" rx="12" class="hub-box primary" />
+              <text x="69" y="26" text-anchor="middle" class="hub-name">金银岛</text>
+              <text x="69" y="44" text-anchor="middle" class="hub-sub">射手/密林/废都/明珠</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="221000000" transform="translate(782, 42)">
+              <rect width="136" height="54" rx="12" class="hub-box" />
+              <text x="68" y="25" text-anchor="middle" class="hub-name">地球防御本部</text>
+              <text x="68" y="42" text-anchor="middle" class="hub-sub">司令室/玩具塔底</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="240000000" transform="translate(96, 204)">
+              <rect width="130" height="56" rx="12" class="hub-box" />
+              <text x="65" y="26" text-anchor="middle" class="hub-name">神木村</text>
+              <text x="65" y="43" text-anchor="middle" class="hub-sub">可飞时间神殿</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="200000000" transform="translate(352, 198)">
+              <rect width="146" height="66" rx="14" class="hub-box center" />
+              <text x="73" y="27" text-anchor="middle" class="hub-name">天空之城</text>
+              <text x="73" y="43" text-anchor="middle" class="hub-sub">全服交通中枢</text>
+              <text x="73" y="57" text-anchor="middle" class="hub-warn">最后1分不能登船</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="220000000" transform="translate(782, 204)">
+              <rect width="136" height="56" rx="12" class="hub-box" />
+              <text x="68" y="26" text-anchor="middle" class="hub-name">玩具城</text>
+              <text x="68" y="43" text-anchor="middle" class="hub-sub">赫丽奥斯/艾琳森林</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="260000000" transform="translate(92, 354)">
+              <rect width="132" height="52" rx="12" class="hub-box" />
+              <text x="66" y="24" text-anchor="middle" class="hub-name">阿里安特</text>
+              <text x="66" y="40" text-anchor="middle" class="hub-sub">尼哈沙漠</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="250000000" transform="translate(356, 354)">
+              <rect width="124" height="52" rx="12" class="hub-box" />
+              <text x="62" y="24" text-anchor="middle" class="hub-name">武陵</text>
+              <text x="62" y="40" text-anchor="middle" class="hub-sub">武陵寺院乘鹤</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="211000000" transform="translate(566, 354)">
+              <rect width="134" height="54" rx="12" class="hub-box" />
+              <text x="67" y="25" text-anchor="middle" class="hub-name">冰峰雪域</text>
+              <text x="67" y="42" text-anchor="middle" class="hub-sub">通天塔/废矿/狮城</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="222000000" transform="translate(782, 354)">
+              <rect width="136" height="52" rx="12" class="hub-box" />
+              <text x="68" y="24" text-anchor="middle" class="hub-name">童话村</text>
+              <text x="68" y="40" text-anchor="middle" class="hub-sub">井口直下水下</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="261000000" transform="translate(92, 476)">
+              <rect width="132" height="52" rx="12" class="hub-box" />
+              <text x="66" y="24" text-anchor="middle" class="hub-name">玛加提亚</text>
+              <text x="66" y="40" text-anchor="middle" class="hub-sub">炼金术士小镇</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="251000000" transform="translate(356, 476)">
+              <rect width="132" height="52" rx="12" class="hub-box" />
+              <text x="66" y="24" text-anchor="middle" class="hub-name">百草堂</text>
+              <text x="66" y="40" text-anchor="middle" class="hub-sub">呼啸的大海海豚</text>
+            </g>
+
+            <g class="svg-hub" data-hub-id="230000000" transform="translate(778, 476)">
+              <rect width="144" height="52" rx="12" class="hub-box" />
+              <text x="72" y="24" text-anchor="middle" class="hub-name">水下世界</text>
+              <text x="72" y="40" text-anchor="middle" class="hub-sub">海豚中转枢纽</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="tm-tips-grid">
+          <div class="tm-tip-box">
+            <b>🗼 通天塔回城分界</b>
+            <span>20层~8层回城 → 天空之城；7层~地下2层回城 → 冰峰雪域；<b>出了地下2层</b>（到海底叉路）回城才是水下世界。</span>
+          </div>
+          <div class="tm-tip-box">
+            <b>🗼 玩具塔回城分界</b>
+            <span>100层~56层回城 → 玩具城；55层~1层回城 → 地球防御本部。</span>
+          </div>
+          <div class="tm-tip-box">
+            <b>✈️ 海外与特色直达</b>
+            <span>废弃都市→新加坡/马来西亚/新叶城地铁；射手村导游→日本神社/昭和/枫城/上海/少林/泰国；神木村码头→时间神殿；赫丽奥斯100F→艾琳森林；密林北郊→浅谷通道。</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: Class & Level Smart Map Finder -->
     <section class="view" id="view-finder" hidden>
       <div class="finder-panel">
         <div class="finder-head">
@@ -425,8 +698,12 @@
       <span class="ico">📜</span>
       <span>任务</span>
     </button>
-    <button type="button" class="mnav-btn" data-tab="finder">
+    <button type="button" class="mnav-btn" data-tab="route">
       <span class="ico">🧭</span>
+      <span>路线</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="finder">
+      <span class="ico">🎯</span>
       <span>找图</span>
     </button>
   </nav>
