@@ -2483,22 +2483,28 @@
 
     const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
     const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
+    const prevRideTag = stop.prevEdge && stop.prevEdge.label ? stop.prevEdge.label.split("→")[0].trim() : "快捷抵达";
+    const inTagCls = stop.isStart ? "is-start" : stop.hasInPortal ? "is-in" : "is-start";
     const inText = stop.isStart
       ? "🚩 本路线起点"
-      : `${stop.inLabel || "入口"}（从 ${prevNode ? prevNode.mn : "上一图"} 来）`;
+      : stop.hasInPortal
+        ? `🟢 进图：${stop.inLabel || "入口"}（从 ${prevNode ? prevNode.mn : "上一图"} 来）`
+        : `${prevRideTag}抵达本图（自 ${prevNode ? prevNode.mn : "上一图"}）`;
     const outText = stop.isDest
       ? "🏁 已抵达本次路线终点"
-      : (stop.edge.kind <= 2
-        ? `进入【${stop.edge.label || "传送门"}】→ ${nextNode ? nextNode.mn : ""}`
-        : `${stop.edge.label}`);
+      : stop.hasOutPortal
+        ? (stop.edge.kind <= 2
+          ? `🟠 出口：进入【${stop.edge.label || "传送门"}】→ ${nextNode ? nextNode.mn : ""}`
+          : `🟠 出口：${stop.edge.label}`)
+        : `${stop.edge.label}`;
 
     const body = $("#mapModalBody");
     const hasMm = nd.mmIdx != null && nd.mmIdx >= 0;
     body.innerHTML = `
       <div class="route-modal-nav">
         <div class="route-modal-io">
-          <span class="r-io-tag ${stop.isStart ? "is-start" : "is-in"}">🟢 进图：${esc(inText)}</span>
-          <span class="r-io-tag ${stop.isDest ? "is-arrive" : "is-out"}">${stop.isDest ? "🏁" : "🟠 出口："} ${esc(outText)}</span>
+          <span class="r-io-tag ${inTagCls}">${esc(inText)}</span>
+          <span class="r-io-tag ${stop.isDest ? "is-arrive" : "is-out"}">${esc(outText)}</span>
         </div>
         <div class="route-modal-btns">
           <button type="button" class="rmodal-step-btn" data-route-step="${stepIdx - 1}" ${stepIdx <= 0 ? "disabled" : ""}>← 上一步</button>
@@ -2559,10 +2565,10 @@
     if (ov) ov.hidden = true;
 
     const routeContext = {
-      prevMapId: stop.fromMapId,
-      prevMapName: prevNode ? prevNode.mn : "",
-      nextMapId: stop.toMapId,
-      nextMapName: nextNode ? nextNode.mn : "",
+      prevMapId: stop.hasInPortal ? stop.fromMapId : null,
+      prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
+      nextMapId: stop.hasOutPortal ? stop.toMapId : null,
+      nextMapName: stop.hasOutPortal && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
       isStart: stop.isStart,
@@ -3779,10 +3785,10 @@
     const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
     const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
     const routeContext = {
-      prevMapId: stop.fromMapId,
-      prevMapName: prevNode ? prevNode.mn : "",
-      nextMapId: stop.toMapId,
-      nextMapName: nextNode ? nextNode.mn : "",
+      prevMapId: stop.hasInPortal ? stop.fromMapId : null,
+      prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
+      nextMapId: stop.hasOutPortal ? stop.toMapId : null,
+      nextMapName: stop.hasOutPortal && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
       isStart: stop.isStart,
@@ -3877,9 +3883,12 @@
     }
 
     const badgeIdx = stop.isDest ? "终" : String(stopIdx + 1);
+    const prevRideTag = stop.prevEdge && stop.prevEdge.label ? stop.prevEdge.label.split("→")[0].trim() : "快捷抵达";
     const inTagHtml = stop.isStart
       ? `<span class="r-io-tag is-start">🚩 起点出发</span>`
-      : `<span class="r-io-tag is-in">🟢 进图：${esc(stop.inLabel || "入口")}（从 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`;
+      : stop.hasInPortal
+        ? `<span class="r-io-tag is-in">🟢 进图：${esc(stop.inLabel || "入口")}（从 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`
+        : `<span class="r-io-tag is-start">${esc(prevRideTag)}抵达（自 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`;
 
     let outTagHtml = "";
     if (stop.isDest) {
@@ -3888,19 +3897,19 @@
       const outTxt = ed.kind <= 2
         ? `${ed.label || "传送门"} → ${nextNode ? nextNode.mn : ""}`
         : ed.label;
-      outTagHtml = `<span class="r-io-tag is-out">🟠 出口：${esc(outTxt)}</span>`;
+      outTagHtml = stop.hasOutPortal
+        ? `<span class="r-io-tag is-out">🟠 出口：${esc(outTxt)}</span>`
+        : `<span class="r-io-tag is-out">${esc(outTxt)}</span>`;
     }
 
     const hasDetail = nd && nd.ck >= 0;
-    const hasOutPortal = Boolean(stop.outCoord || (ed && ed.kind <= 2));
+    const showMiniCanvas = state.routeShowStepMaps && hasDetail && (stop.hasInPortal || stop.hasOutPortal);
     const miniChips = [];
-    if (!stop.isStart) miniChips.push(`<span>🟢 进</span>`);
-    if (!stop.isDest) {
-      miniChips.push(hasOutPortal ? `<span>🟠 出</span>` : `<span>🚕 本步找NPC/交通换乘</span>`);
-    }
+    if (stop.hasInPortal) miniChips.push(`<span>🟢 进</span>`);
+    if (stop.hasOutPortal) miniChips.push(`<span>🟠 出</span>`);
     miniChips.push(`<span style="opacity:0.65">其余门已淡化</span>`);
 
-    const miniMapHtml = (state.routeShowStepMaps && hasDetail) ? `
+    const miniMapHtml = showMiniCanvas ? `
       <div class="r-mini-map-wrap" data-route-step="${stopIdx}" title="点击放大交互查看传送门">
         <canvas class="r-mini-canvas" data-mini-step="${stopIdx}"></canvas>
         <div class="r-mini-legend-chip">${miniChips.join("")}</div>
@@ -3909,7 +3918,7 @@
     ` : "";
 
     const zoomBtn = hasDetail
-      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">🚪 看传送门图</button>`
+      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">${(stop.hasInPortal || stop.hasOutPortal) ? "🚪 看传送门图" : "🗺️ 看地图"}</button>`
       : "";
 
     return `
@@ -4242,16 +4251,32 @@
       return;
     }
 
+    // Helper: only treat an edge as a physical portal entry/exit when it actually walks through a doorway
+    // (excludes taxis, ships, cranes, dolphins, capsules, tower scrolls, carpets, and NPC guides!)
+    const isPortalEntry = (prevEd) => {
+      if (!prevEd) return false;
+      if (prevEd.kind <= 2) return true;
+      return Boolean(prevEd.sx != null && prevEd.inLabel && !prevEd.inLabel.endsWith("落脚点"));
+    };
+    const isPortalExit = (ed) => {
+      if (!ed) return false;
+      if (ed.kind <= 2) return true;
+      return ed.sx != null;
+    };
+
     // Build enriched stop array (0 .. N, including destination arrival map!)
     const steps = activeRes.steps;
     const stops = [];
     for (let i = 0; i < steps.length; i++) {
       const st = steps[i];
       const prevSt = i > 0 ? steps[i - 1] : null;
-      const inCoord = prevSt && prevSt.edge.tx != null && prevSt.edge.ty != null
-        ? [prevSt.edge.tx, prevSt.edge.ty]
+      const prevEd = prevSt ? prevSt.edge : null;
+      const hasInPortal = isPortalEntry(prevEd);
+      const hasOutPortal = isPortalExit(st.edge);
+      const inCoord = hasInPortal && prevEd.tx != null && prevEd.ty != null
+        ? [prevEd.tx, prevEd.ty]
         : null;
-      const outCoord = st.edge.sx != null && st.edge.sy != null
+      const outCoord = hasOutPortal && st.edge.sx != null && st.edge.sy != null
         ? [st.edge.sx, st.edge.sy]
         : null;
       stops.push({
@@ -4259,8 +4284,10 @@
         fromMapId: prevSt ? prevSt.from : null,
         toMapId: st.to,
         edge: st.edge,
-        prevEdge: prevSt ? prevSt.edge : null,
-        inLabel: prevSt ? prevSt.edge.inLabel : "",
+        prevEdge: prevEd,
+        hasInPortal,
+        hasOutPortal,
+        inLabel: hasInPortal ? prevEd.inLabel : "",
         inCoord,
         outCoord,
         isStart: i === 0,
@@ -4268,14 +4295,17 @@
       });
     }
     const lastStep = steps[steps.length - 1];
+    const destHasInPortal = isPortalEntry(lastStep.edge);
     stops.push({
       mapId: toNode.id,
       fromMapId: lastStep.from,
       toMapId: null,
       edge: null,
       prevEdge: lastStep.edge,
-      inLabel: lastStep.edge.inLabel || "",
-      inCoord: lastStep.edge.tx != null && lastStep.edge.ty != null ? [lastStep.edge.tx, lastStep.edge.ty] : null,
+      hasInPortal: destHasInPortal,
+      hasOutPortal: false,
+      inLabel: destHasInPortal ? (lastStep.edge.inLabel || "") : "",
+      inCoord: destHasInPortal && lastStep.edge.tx != null && lastStep.edge.ty != null ? [lastStep.edge.tx, lastStep.edge.ty] : null,
       outCoord: null,
       isStart: false,
       isDest: true,
