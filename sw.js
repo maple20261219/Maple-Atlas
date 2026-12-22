@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20261222180409";
+const CACHE_NAME = "maple-atlas-20261222183000";
 const CORE_SHELL = [
   "./",
   "./index.html",
@@ -38,6 +38,7 @@ self.addEventListener("fetch", (event) => {
   const p = url.pathname;
   const isHeavyStatic =
     p.includes("/data/atlas/") ||
+    p.includes("/data/worldmaps/") ||
     p.includes("/data/map_chunks/") ||
     p.includes("/data/quest_chunks/");
 

@@ -87,6 +87,13 @@
   const navNodes = new Map();
   const navAdj = new Map();
   let navSearchList = [];
+  let wmIndexData = null;
+  let wmIndexPromise = null;
+  let activeRouteStops = [];
+  let activeWmTabs = [];
+  let activeWmTabIdx = 0;
+  let activeWmHotspots = [];
+  let miniCanvasObserver = null;
 
   const state = {
     tab: "maps",
@@ -101,6 +108,7 @@
     routeToId: null,
     routeMode: "fast", // "fast" | "regular"
     routePickTarget: "to", // "from" | "to"
+    routeShowStepMaps: true,
     // Maps filter
     mapCat: "recommended",
     mapWeak: "",
@@ -293,8 +301,8 @@
     }
   }
 
-  async function loadMapDetail(mapObj) {
-    const ck = mapObj.ck;
+  async function loadMapDetailByChunk(mapId, ck) {
+    if (ck == null || ck < 0) return null;
     if (!chunkCache.has(ck)) {
       const fname = `data/map_chunks/c_${String(ck).padStart(2, "0")}.json`;
       const p = fetch(fname)
@@ -309,7 +317,17 @@
       chunkCache.set(ck, p);
     }
     const chunk = await chunkCache.get(ck);
-    return chunk[String(mapObj.id)] || null;
+    return chunk[String(mapId)] || null;
+  }
+
+  async function loadMapDetail(mapObj) {
+    return loadMapDetailByChunk(mapObj.id, mapObj.ck);
+  }
+
+  function getAtlasUrlByIdx(mmIdx) {
+    if (mmIdx == null || mmIdx < 0 || !DATA || !DATA.mm_atlases) return null;
+    const entry = DATA.mm_atlases[mmIdx];
+    return entry ? (Array.isArray(entry) ? entry[0] : entry) : null;
   }
 
   async function loadMobBook() {
@@ -1477,18 +1495,423 @@
     });
   }
 
+  // ==================== SHARED PORTAL SCENE RENDERING (ROUTE + HUNTING MODES) ====================
+  function _drawFloatingPill(ctx, cx, cy, text, bgFill, strokeCol, textCol, fontPx, cssW, cssH) {
+    if (!text) return;
+    ctx.save();
+    ctx.font = `800 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const padX = fontPx <= 10.5 ? 6 : 8;
+    const h = fontPx + 8;
+    const tw = ctx.measureText(text).width;
+    const w = Math.ceil(tw + padX * 2);
+    const x = Math.max(4, Math.min(cssW - w - 4, Math.round(cx - w / 2)));
+    const y = Math.max(4, Math.min(cssH - h - 4, Math.round(cy - h / 2)));
+    const r = Math.min(7, h / 2);
+
+    ctx.shadowColor = "rgba(2, 6, 23, 0.72)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fillStyle = bgFill;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = textCol;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  function _classifyRoutePortals(detail, routeContext) {
+    const portals = (detail && detail.p) || [];
+    const roles = new Array(portals.length).fill("other");
+    let entryIdx = -1;
+    let exitIdx = -1;
+
+    if (routeContext) {
+      // 1. Match Exit portal (exact coordinate first, then target map id)
+      if (routeContext.outCoord) {
+        const [ox, oy] = routeContext.outCoord;
+        let bestD = 48;
+        for (let i = 0; i < portals.length; i++) {
+          const d = Math.hypot(portals[i][0] - ox, portals[i][1] - oy);
+          if (d < bestD) {
+            bestD = d;
+            exitIdx = i;
+          }
+        }
+      }
+      if (exitIdx < 0 && routeContext.nextMapId != null) {
+        for (let i = 0; i < portals.length; i++) {
+          if (portals[i][3] === routeContext.nextMapId) {
+            exitIdx = i;
+            break;
+          }
+        }
+      }
+      if (exitIdx >= 0) roles[exitIdx] = "exit";
+
+      // 2. Match Entry portal (exact arrival coordinate first, then prevMapId)
+      if (routeContext.inCoord) {
+        const [ix, iy] = routeContext.inCoord;
+        let bestD = 48;
+        for (let i = 0; i < portals.length; i++) {
+          if (i === exitIdx) continue;
+          const d = Math.hypot(portals[i][0] - ix, portals[i][1] - iy);
+          if (d < bestD) {
+            bestD = d;
+            entryIdx = i;
+          }
+        }
+      }
+      if (entryIdx < 0 && routeContext.prevMapId != null) {
+        for (let i = 0; i < portals.length; i++) {
+          if (i === exitIdx) continue;
+          if (portals[i][3] === routeContext.prevMapId) {
+            entryIdx = i;
+            break;
+          }
+        }
+      }
+      if (entryIdx >= 0) roles[entryIdx] = "entry";
+    }
+
+    const entryPos = entryIdx >= 0
+      ? [portals[entryIdx][0], portals[entryIdx][1]]
+      : (routeContext && routeContext.inCoord ? routeContext.inCoord : null);
+    const exitPos = exitIdx >= 0
+      ? [portals[exitIdx][0], portals[exitIdx][1]]
+      : (routeContext && routeContext.outCoord ? routeContext.outCoord : null);
+
+    return {
+      roles,
+      entryIdx,
+      exitIdx,
+      entryPos,
+      exitPos,
+      hasSyntheticEntry: Boolean(entryIdx < 0 && entryPos),
+      hasSyntheticExit: Boolean(exitIdx < 0 && exitPos),
+    };
+  }
+
+  function _drawSquareDoor(ctx, px, py, w, h, fillCol, borderCol, coreCol, borderW, outerGlowFill, outerFrameCol) {
+    const rx = Math.round(px - w / 2);
+    const ry = Math.round(py - h);
+    ctx.save();
+    if (outerGlowFill) {
+      ctx.fillStyle = outerGlowFill;
+      ctx.fillRect(rx - 5, ry - 5, w + 10, h + 10);
+    }
+    if (outerFrameCol) {
+      ctx.strokeStyle = outerFrameCol;
+      ctx.lineWidth = 2.4;
+      ctx.strokeRect(rx - 3, ry - 3, w + 6, h + 6);
+    }
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = borderW;
+    ctx.fillRect(rx, ry, w, h);
+    ctx.strokeRect(rx, ry, w, h);
+
+    const iw = Math.max(4, w - 6);
+    const ih = Math.max(5, h - 6);
+    ctx.fillStyle = coreCol;
+    ctx.fillRect(Math.round(px - iw / 2), Math.round(ry + (h - ih) / 2), iw, ih);
+    ctx.restore();
+  }
+
+  function _drawGuideArrow(ctx, x1, y1, x2, y2) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 26) return;
+    // Slight upward quadratic arch so the walking direction reads clearly over flat floors
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2 - Math.min(46, Math.max(14, dist * 0.16));
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(251, 146, 60, 0.78)";
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 - 8);
+    ctx.quadraticCurveTo(mx, my - 8, x2, y2 - 8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Arrowhead near exit end (t = 0.90)
+    const t = 0.88;
+    const ax = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * mx + t * t * x2;
+    const ay = (1 - t) * (1 - t) * (y1 - 8) + 2 * (1 - t) * t * (my - 8) + t * t * (y2 - 8);
+    const dx = 2 * (1 - t) * (mx - x1) + 2 * t * (x2 - mx);
+    const dy = 2 * (1 - t) * (my - y1) + 2 * t * (y2 - my);
+    const ang = Math.atan2(dy, dx);
+    const head = 8;
+    ctx.fillStyle = "#fdba74";
+    ctx.beginPath();
+    ctx.moveTo(ax + Math.cos(ang) * 4, ay + Math.sin(ang) * 4);
+    ctx.lineTo(ax - Math.cos(ang - 0.52) * head, ay - Math.sin(ang - 0.52) * head);
+    ctx.lineTo(ax - Math.cos(ang + 0.52) * head, ay - Math.sin(ang + 0.52) * head);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPortalLayer(ctx, {
+    detail, mapId, routeContext, w2s, cssW, cssH, activeHit = null, compact = false,
+  }) {
+    const portals = (detail && detail.p) || [];
+    if (!routeContext) {
+      // Normal hunting map mode: fade non-exit/same-map portals, keep real inter-map exits bright cyan
+      for (let i = 0; i < portals.length; i++) {
+        const p = portals[i];
+        const [px, py] = w2s(p[0], p[1]);
+        const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === i;
+        const isRealExit = p[3] !== 999999999 && p[3] !== mapId;
+        ctx.save();
+        if (!isRealExit && !isFocus) {
+          ctx.globalAlpha = 0.25;
+          _drawSquareDoor(ctx, px, py, 9, 11, "rgba(100, 116, 139, 0.85)", "rgba(226, 232, 240, 0.7)", "#cbd5e1", 1.1, null, null);
+        } else {
+          const w = isFocus ? 16 : 12;
+          const h = isFocus ? 18 : 14;
+          _drawSquareDoor(
+            ctx, px, py, w, h,
+            isFocus ? "#0ea5e9" : "rgba(2, 132, 199, 0.94)",
+            "#ffffff",
+            isFocus ? "#fef08a" : "#bae6fd",
+            isFocus ? 2 : 1.6,
+            null,
+            isFocus ? "#fde047" : null
+          );
+        }
+        ctx.restore();
+      }
+      return;
+    }
+
+    // Route Portal Mode: heavily fade irrelevant portals; prominently spotlight Green Entry & Glowing Orange Exit!
+    const info = _classifyRoutePortals(detail, routeContext);
+
+    // 1. Draw all irrelevant portals heavily faded first
+    for (let i = 0; i < portals.length; i++) {
+      if (info.roles[i] !== "other") continue;
+      const p = portals[i];
+      const [px, py] = w2s(p[0], p[1]);
+      const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === i;
+      ctx.save();
+      ctx.globalAlpha = isFocus ? 0.95 : 0.20;
+      _drawSquareDoor(
+        ctx, px, py,
+        isFocus ? 13 : (compact ? 7 : 9),
+        isFocus ? 15 : (compact ? 9 : 11),
+        isFocus ? "#38bdf8" : "rgba(100, 116, 139, 0.85)",
+        "#e2e8f0",
+        isFocus ? "#fef08a" : "#cbd5e1",
+        isFocus ? 1.8 : 1.1,
+        null,
+        isFocus ? "#fde047" : null
+      );
+      ctx.restore();
+    }
+
+    const entryScreen = info.entryPos ? w2s(info.entryPos[0], info.entryPos[1]) : null;
+    const exitScreen = info.exitPos ? w2s(info.exitPos[0], info.exitPos[1]) : null;
+
+    // 2. Curved dashed walking direction arrow from Entry -> Exit
+    if (entryScreen && exitScreen) {
+      _drawGuideArrow(ctx, entryScreen[0], entryScreen[1], exitScreen[0], exitScreen[1]);
+    }
+
+    // Check whether entry & exit labels would collide
+    const labelsClose = Boolean(
+      entryScreen && exitScreen &&
+      Math.abs(entryScreen[0] - exitScreen[0]) < (compact ? 95 : 150) &&
+      Math.abs(entryScreen[1] - exitScreen[1]) < 42
+    );
+
+    // 3. Draw Bright Emerald Green ENTRY Portal
+    if (entryScreen) {
+      const [ex, ey] = entryScreen;
+      const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === info.entryIdx;
+      const w = compact ? 13 : (isFocus ? 18 : 15);
+      const h = compact ? 15 : (isFocus ? 20 : 18);
+      _drawSquareDoor(
+        ctx, ex, ey, w, h,
+        "#10b981",
+        "#ffffff",
+        "#d1fae5",
+        compact ? 1.8 : 2.2,
+        "rgba(16, 185, 129, 0.32)",
+        isFocus ? "#fde047" : "rgba(110, 231, 183, 0.9)"
+      );
+      const entryTxt = routeContext.isDest
+        ? (compact ? "🟢 抵达入口" : `🟢 抵达位置 ← ${routeContext.prevMapName || ""}`)
+        : (compact ? "🟢 进" : `🟢 入口 ← ${routeContext.prevMapName || "上一图"}`);
+      const pillY = labelsClose ? ey + 15 : ey - h - 13;
+      _drawFloatingPill(ctx, ex, pillY, entryTxt, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", compact ? 10 : 11.5, cssW, cssH);
+    }
+
+    // 4. Draw Prominent Glowing Orange-Red EXIT Portal LAST (always highest z-order!)
+    if (exitScreen) {
+      const [ox, oy] = exitScreen;
+      const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === info.exitIdx;
+      const w = compact ? 15 : (isFocus ? 20 : 17);
+      const h = compact ? 17 : (isFocus ? 22 : 20);
+      _drawSquareDoor(
+        ctx, ox, oy, w, h,
+        "#f97316",
+        "#ffffff",
+        "#fef08a",
+        compact ? 2.0 : 2.4,
+        "rgba(249, 115, 22, 0.36)",
+        "#fde047"
+      );
+      const nextShort = routeContext.nextMapName
+        ? (routeContext.nextMapName.length > 8 && compact ? routeContext.nextMapName.slice(0, 8) + "…" : routeContext.nextMapName)
+        : "下一图";
+      const exitTxt = compact ? `🟠 出 → ${nextShort}` : `🟠 走这里 → ${routeContext.nextMapName || "下一图"}`;
+      const pillY = oy - h - 14;
+      _drawFloatingPill(ctx, ox, pillY, exitTxt, "rgba(154, 52, 18, 0.96)", "#fde047", "#fffbeb", compact ? 10.5 : 12, cssW, cssH);
+    }
+  }
+
+  function renderMiniPortalScene(canvas, detail, mmAtlasImg, mapId, routeContext) {
+    if (!canvas || !canvas.isConnected) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(220, rect.width || 320);
+    const cssH = Math.max(140, rect.height || 176);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Dark tactical backdrop
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Compute bounds from terrain + portals + minimap + route entry/exit (NO monsters!)
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const addPt = (x, y) => {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    };
+    for (const f of (detail && detail.fh) || []) {
+      addPt(f[0], f[1]);
+      addPt(f[2], f[3]);
+    }
+    for (const p of (detail && detail.p) || []) {
+      addPt(p[0], p[1]);
+    }
+    if (routeContext && routeContext.inCoord) addPt(routeContext.inCoord[0], routeContext.inCoord[1]);
+    if (routeContext && routeContext.outCoord) addPt(routeContext.outCoord[0], routeContext.outCoord[1]);
+    if (detail && detail.mm) {
+      const mm = detail.mm;
+      const sf = 1 << (mm.mag || 4);
+      addPt(-mm.cx, -mm.cy);
+      addPt(-mm.cx + mm.iw * sf, -mm.cy + mm.ih * sf);
+    }
+    if (!Number.isFinite(minX)) { minX = -500; maxX = 500; minY = -300; maxY = 300; }
+    if (maxX - minX < 120) { minX -= 100; maxX += 100; }
+    if (maxY - minY < 100) { minY -= 80; maxY += 80; }
+
+    const padX = 24, padTop = 32, padBot = 20;
+    const scale = Math.min((cssW - padX * 2) / (maxX - minX), (cssH - padTop - padBot) / (maxY - minY));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const tx = cssW / 2 - cx * scale;
+    const ty = padTop + (cssH - padTop - padBot) / 2 - cy * scale;
+    const w2s = (wx, wy) => [wx * scale + tx, wy * scale + ty];
+
+    // Subtle grid
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+    ctx.lineWidth = 1;
+    for (let gx = 32; gx < cssW; gx += 32) {
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, cssH); ctx.stroke();
+    }
+    for (let gy = 32; gy < cssH; gy += 32) {
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
+    }
+
+    // 1. MiniMap background
+    if (detail && detail.mm && mmAtlasImg) {
+      const mm = detail.mm;
+      const sf = 1 << (mm.mag || 4);
+      const [x0, y0] = w2s(-mm.cx, -mm.cy);
+      ctx.save();
+      ctx.globalAlpha = 0.62;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mmAtlasImg, mm.x, mm.y, mm.iw, mm.ih, x0, y0, mm.iw * sf * scale, mm.ih * sf * scale);
+      ctx.restore();
+    }
+
+    // 2. Clean footholds & ladders
+    ctx.lineCap = "round";
+    for (const f of (detail && detail.fh) || []) {
+      const [x1, y1] = w2s(f[0], f[1]);
+      const [x2, y2] = w2s(f[2], f[3]);
+      const isWall = Math.abs(f[2] - f[0]) < 2;
+      ctx.strokeStyle = isWall ? "rgba(148, 163, 184, 0.2)" : "rgba(226, 232, 240, 0.55)";
+      ctx.lineWidth = isWall ? 1 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(250, 204, 21, 0.72)";
+    ctx.lineWidth = 1.6;
+    for (const lr of (detail && detail.lr) || []) {
+      const [lx, ly1] = w2s(lr[0], lr[1]);
+      const [, ly2] = w2s(lr[0], lr[2]);
+      ctx.beginPath();
+      ctx.moveTo(lx, ly1);
+      ctx.lineTo(lx, ly2);
+      ctx.stroke();
+    }
+
+    // 3. Portals (ONLY entry/exit prominently highlighted, others faded, ZERO monsters!)
+    drawPortalLayer(ctx, { detail, mapId, routeContext, w2s, cssW, cssH, activeHit: null, compact: true });
+    ctx.restore();
+  }
+
   class MapCanvasViewer {
-    constructor({ canvas, frame, infoBar, mapObj, detail, mobColorMap, initialFilterMobId = null }) {
+    constructor({
+      canvas, frame, infoBar, mapObj, detail, mobColorMap,
+      initialFilterMobId = null, routeContext = null, portalOnly = false,
+    }) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
       this.frame = frame;
       this.infoBar = infoBar;
       this.mp = mapObj;
       this.detail = detail;
-      this.mobColorMap = mobColorMap;
+      this.mobColorMap = mobColorMap || new Map();
       this.filterMobId = initialFilterMobId;
+      this.routeContext = routeContext;
+      this.portalOnly = Boolean(portalOnly);
 
-      this.layers = { sprites: true, minimap: Boolean(detail.mm), foothold: true, portals: true };
+      this.layers = {
+        sprites: !this.portalOnly,
+        spawns: !this.portalOnly,
+        minimap: Boolean(detail.mm),
+        foothold: true,
+        portals: true,
+      };
       this.scale = 1;
       this.tx = 0;
       this.ty = 0;
@@ -1511,22 +1934,24 @@
         });
       }
 
-      // Preload only the mob sprite atlases used by monsters in this map
-      const neededAtlases = new Set();
-      for (const [mid] of mapObj.mobs || []) {
-        const mb = mobById.get(mid);
-        if (mb && mb.sp) neededAtlases.add(mb.sp[0]);
-      }
-      for (const aIdx of neededAtlases) {
-        const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
-        if (!atlasEntry) continue;
-        const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
-        loadImageCached(url).then((img) => {
-          if (img) {
-            this.mobAtlasImgs.set(aIdx, img);
-            this.draw();
-          }
-        });
+      // Skip loading any monster sprite atlases in pure Route Portal mode!
+      if (!this.portalOnly) {
+        const neededAtlases = new Set();
+        for (const [mid] of (mapObj && mapObj.mobs) || []) {
+          const mb = mobById.get(mid);
+          if (mb && mb.sp) neededAtlases.add(mb.sp[0]);
+        }
+        for (const aIdx of neededAtlases) {
+          const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
+          if (!atlasEntry) continue;
+          const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+          loadImageCached(url).then((img) => {
+            if (img) {
+              this.mobAtlasImgs.set(aIdx, img);
+              this.draw();
+            }
+          });
+        }
       }
     }
 
@@ -1551,8 +1976,10 @@
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       };
-      for (const s of this.detail.sp || []) {
-        addPt(s[1], s[2]);
+      if (!this.portalOnly) {
+        for (const s of this.detail.sp || []) {
+          addPt(s[1], s[2]);
+        }
       }
       for (const f of this.detail.fh || []) {
         addPt(f[0], f[1]);
@@ -1560,6 +1987,12 @@
       }
       for (const p of this.detail.p || []) {
         addPt(p[0], p[1]);
+      }
+      if (this.routeContext && this.routeContext.inCoord) {
+        addPt(this.routeContext.inCoord[0], this.routeContext.inCoord[1]);
+      }
+      if (this.routeContext && this.routeContext.outCoord) {
+        addPt(this.routeContext.outCoord[0], this.routeContext.outCoord[1]);
       }
       if (this.detail.mm) {
         const mm = this.detail.mm;
@@ -1585,7 +2018,7 @@
     fitView() {
       const bw = this.bounds.maxX - this.bounds.minX;
       const bh = this.bounds.maxY - this.bounds.minY;
-      const pad = 28;
+      const pad = this.portalOnly ? 36 : 28;
       this.scale = Math.min((this.cssW - pad * 2) / bw, (this.cssH - pad * 2) / bh);
       const cx = (this.bounds.minX + this.bounds.maxX) / 2;
       const cy = (this.bounds.minY + this.bounds.maxY) / 2;
@@ -1610,32 +2043,34 @@
 
     _hitTest(sx, sy) {
       let best = null;
-      let bestD2 = 18 * 18;
+      let bestD2 = 20 * 20;
 
-      // Test spawn points (covering both foot anchor and rendered monster sprite box)
-      const spawns = this.detail.sp || [];
-      for (let i = 0; i < spawns.length; i++) {
-        const s = spawns[i];
-        if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
-        const [px, py] = this.w2s(s[1], s[2]);
-        let d2 = (px - sx) ** 2 + (py - sy) ** 2;
-        if (this.layers.sprites) {
-          const mb = mobById.get(s[0]);
-          const sz = this._getSpriteDrawSize(mb, false);
-          if (sz) {
-            const [dw, dh] = sz;
-            const left = px - dw / 2 - 2;
-            const top = py - dh - 4;
-            if (sx >= left && sx <= left + dw + 4 && sy >= top && sy <= py + 5) {
-              const cx = px;
-              const cy = py - dh / 2;
-              d2 = Math.min(d2, (cx - sx) ** 2 + (cy - sy) ** 2);
+      // Test spawn points only when NOT in portalOnly route mode
+      if (!this.portalOnly && this.layers.spawns) {
+        const spawns = this.detail.sp || [];
+        for (let i = 0; i < spawns.length; i++) {
+          const s = spawns[i];
+          if (this.filterMobId != null && s[0] !== this.filterMobId) continue;
+          const [px, py] = this.w2s(s[1], s[2]);
+          let d2 = (px - sx) ** 2 + (py - sy) ** 2;
+          if (this.layers.sprites) {
+            const mb = mobById.get(s[0]);
+            const sz = this._getSpriteDrawSize(mb, false);
+            if (sz) {
+              const [dw, dh] = sz;
+              const left = px - dw / 2 - 2;
+              const top = py - dh - 4;
+              if (sx >= left && sx <= left + dw + 4 && sy >= top && sy <= py + 5) {
+                const cx = px;
+                const cy = py - dh / 2;
+                d2 = Math.min(d2, (cx - sx) ** 2 + (cy - sy) ** 2);
+              }
             }
           }
-        }
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          best = { kind: "spawn", idx: i, data: s };
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = { kind: "spawn", idx: i, data: s };
+          }
         }
       }
 
@@ -1645,7 +2080,7 @@
         for (let i = 0; i < portals.length; i++) {
           const p = portals[i];
           const [px, py] = this.w2s(p[0], p[1]);
-          const cy = py - 7;
+          const cy = py - 8;
           const d2 = (px - sx) ** 2 + (cy - sy) ** 2;
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -1658,7 +2093,11 @@
 
     _updateInfoBar(hit) {
       if (!hit) {
-        this.infoBar.innerHTML = `<span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>`;
+        if (this.portalOnly) {
+          this.infoBar.innerHTML = `<span>💡 <b>🟢 绿色方块 = 进图入口</b> · <b>🟠 橙色发光方块 = 下一图出口</b> · 其余无关传送门已淡化；点击任意传送门查看去向。</span>`;
+        } else {
+          this.infoBar.innerHTML = `<span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>`;
+        }
         return;
       }
       if (hit.kind === "spawn") {
@@ -1677,12 +2116,14 @@
       } else if (hit.kind === "portal") {
         const [px, py, pt, tm, pn, tLabel] = hit.data;
         const targetMap = mapById.get(tm);
-        const jumpHtml = targetMap
+        const targetNav = navNodes.get(tm);
+        const destName = tLabel || (targetNav ? targetNav.mn : "") || (tm !== 999999999 ? "地图 " + tm : "特殊/脚本光门");
+        const jumpHtml = (!this.portalOnly && targetMap)
           ? `<button type="button" class="portal-jump-btn" data-jump-map="${tm}">前往该图点位 →</button>`
           : "";
         this.infoBar.innerHTML = `
           <span>🚪 传送门 <b>${esc(pn || "出口")}</b> (${px}, ${py})</span>
-          <span>通往：<b>${esc(tLabel || (tm !== 999999999 ? "地图 " + tm : "同图/脚本传送"))}</b></span>
+          <span>通往：<b>${esc(destName)}</b></span>
           ${jumpHtml}
         `;
       }
@@ -1832,7 +2273,7 @@
         const w = mm.iw * sf * this.scale;
         const h = mm.ih * sf * this.scale;
         ctx.save();
-        ctx.globalAlpha = 0.72;
+        ctx.globalAlpha = this.portalOnly ? 0.68 : 0.72;
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(this.mmAtlasImg, mm.x, mm.y, mm.iw, mm.ih, x0, y0, w, h);
         ctx.restore();
@@ -1867,170 +2308,318 @@
 
       const activeHit = this.selected || this.hovered;
 
-      // 3. Portals — distinct crisp square doorway markers (unmistakable vs circular spawn dots)
+      // 3. Portals — distinct Entry/Exit spotlight in route mode, faded irrelevant portals
       if (this.layers.portals) {
-        for (let i = 0; i < (this.detail.p || []).length; i++) {
-          const p = this.detail.p[i];
-          const [px, py] = this.w2s(p[0], p[1]);
-          const isFocus = activeHit && activeHit.kind === "portal" && activeHit.idx === i;
-          const w = isFocus ? 16 : 12;
-          const h = isFocus ? 18 : 14;
-          const rx = Math.round(px - w / 2);
-          const ry = Math.round(py - h);
+        drawPortalLayer(ctx, {
+          detail: this.detail,
+          mapId: this.mp ? this.mp.id : -1,
+          routeContext: this.routeContext,
+          w2s: (wx, wy) => this.w2s(wx, wy),
+          cssW: this.cssW,
+          cssH: this.cssH,
+          activeHit,
+          compact: false,
+        });
+      }
+
+      // 4. Spawn Points (COMPLETELY SKIPPED in Route Portal Mode!)
+      if (!this.portalOnly && this.layers.spawns) {
+        const spawns = this.detail.sp || [];
+        const drawSpawnItem = (i, isFocus) => {
+          const s = spawns[i];
+          const mid = s[0];
+          const [px, py] = this.w2s(s[1], s[2]);
+          const mt = s[3] || 0;
+          const mb = mobById.get(mid);
+          const col = this.mobColorMap.get(mid) || "#ef4444";
+          const isBoss = mb && mb.b;
+          const spInfo = mb && mb.sp;
+          const atlasImg = spInfo ? this.mobAtlasImgs.get(spInfo[0]) : null;
+          const useSprite = this.layers.sprites && Boolean(spInfo && atlasImg);
 
           ctx.save();
-          if (isFocus) {
-            ctx.strokeStyle = "#fde047";
-            ctx.lineWidth = 2.4;
-            ctx.strokeRect(rx - 3, ry - 3, w + 6, h + 6);
-          }
-          // Outer square portal frame
-          ctx.fillStyle = isFocus ? "#0ea5e9" : "rgba(2, 132, 199, 0.92)";
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = isFocus ? 2 : 1.6;
-          ctx.fillRect(rx, ry, w, h);
-          ctx.strokeRect(rx, ry, w, h);
+          if (useSprite) {
+            const [, sx, sy, sw, sh] = spInfo;
+            const [dw, dh] = this._getSpriteDrawSize(mb, isFocus);
+            const drawX = Math.round(px - dw / 2);
+            const drawY = Math.round(py - dh - 2);
 
-          // Inner bright square doorway core
-          const iw = Math.max(4, w - 6);
-          const ih = Math.max(5, h - 6);
-          ctx.fillStyle = isFocus ? "#fef08a" : "#bae6fd";
-          ctx.fillRect(Math.round(px - iw / 2), Math.round(ry + (h - ih) / 2), iw, ih);
+            if (isFocus) {
+              ctx.strokeStyle = "#fde047";
+              ctx.lineWidth = 2.2;
+              ctx.beginPath();
+              ctx.arc(px, py, 9, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.fillStyle = col;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.4;
+            if (mt !== 0 && !isBoss) {
+              const r = isFocus ? 5 : 3.8;
+              ctx.beginPath();
+              ctx.moveTo(px, py - r);
+              ctx.lineTo(px + r, py);
+              ctx.lineTo(px, py + r);
+              ctx.lineTo(px - r, py);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              ctx.beginPath();
+              ctx.arc(px, py, isFocus ? 4.5 : 3.2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+
+            const strokeBox = (bx, by, bw, bh, br, fillCol, strokeCol, lw) => {
+              ctx.beginPath();
+              ctx.moveTo(bx + br, by);
+              ctx.arcTo(bx + bw, by, bx + bw, by + bh, br);
+              ctx.arcTo(bx + bw, by + bh, bx, by + bh, br);
+              ctx.arcTo(bx, by + bh, bx, by, br);
+              ctx.arcTo(bx, by, bx + bw, by, br);
+              ctx.closePath();
+              if (fillCol) { ctx.fillStyle = fillCol; ctx.fill(); }
+              if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = lw; ctx.stroke(); }
+            };
+            if (isFocus) {
+              strokeBox(drawX - 3, drawY - 3, dw + 6, dh + 6, 7, "rgba(253, 224, 71, 0.22)", "#fde047", 1.8);
+            } else if (isBoss) {
+              strokeBox(drawX - 2, drawY - 2, dw + 4, dh + 4, 6, null, "rgba(251, 191, 36, 0.85)", 1.4);
+            }
+
+            ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+            ctx.shadowBlur = isFocus ? 8 : 4;
+            ctx.shadowOffsetY = 1;
+            ctx.imageSmoothingEnabled = dw < sw * 0.75;
+            ctx.drawImage(atlasImg, sx, sy, sw, sh, drawX, drawY, dw, dh);
+          } else {
+            if (isFocus) {
+              ctx.strokeStyle = "#fde047";
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.arc(px, py, 12, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+
+            ctx.fillStyle = col;
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = isFocus ? 2.4 : 1.6;
+
+            if (isBoss) {
+              const r = isFocus ? 9 : 7.5;
+              ctx.beginPath();
+              ctx.arc(px, py, r, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+              ctx.fillStyle = "#fef08a";
+              ctx.beginPath();
+              ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (mt !== 0) {
+              const r = isFocus ? 7.5 : 6;
+              ctx.beginPath();
+              ctx.moveTo(px, py - r);
+              ctx.lineTo(px + r, py);
+              ctx.lineTo(px, py + r);
+              ctx.lineTo(px - r, py);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              const r = isFocus ? 7 : 5.2;
+              ctx.beginPath();
+              ctx.arc(px, py, r, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
           ctx.restore();
+        };
+
+        let focusIdx = -1;
+        for (let i = 0; i < spawns.length; i++) {
+          if (this.filterMobId != null && spawns[i][0] !== this.filterMobId) continue;
+          if (activeHit && activeHit.kind === "spawn" && activeHit.idx === i) {
+            focusIdx = i;
+            continue;
+          }
+          drawSpawnItem(i, false);
         }
-      }
-
-      // 4. Spawn Points (draw regular points first, then focused point on top)
-      const spawns = this.detail.sp || [];
-      const drawSpawnItem = (i, isFocus) => {
-        const s = spawns[i];
-        const mid = s[0];
-        const [px, py] = this.w2s(s[1], s[2]);
-        const mt = s[3] || 0;
-        const mb = mobById.get(mid);
-        const col = this.mobColorMap.get(mid) || "#ef4444";
-        const isBoss = mb && mb.b;
-        const spInfo = mb && mb.sp;
-        const atlasImg = spInfo ? this.mobAtlasImgs.get(spInfo[0]) : null;
-        const useSprite = this.layers.sprites && Boolean(spInfo && atlasImg);
-
-        ctx.save();
-        if (useSprite) {
-          const [, sx, sy, sw, sh] = spInfo;
-          const [dw, dh] = this._getSpriteDrawSize(mb, isFocus);
-          const drawX = Math.round(px - dw / 2);
-          const drawY = Math.round(py - dh - 2);
-
-          // Colored ground anchor dot showing exact (x, cy) foothold coordinate
-          if (isFocus) {
-            ctx.strokeStyle = "#fde047";
-            ctx.lineWidth = 2.2;
-            ctx.beginPath();
-            ctx.arc(px, py, 9, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.fillStyle = col;
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 1.4;
-          if (mt !== 0 && !isBoss) {
-            const r = isFocus ? 5 : 3.8;
-            ctx.beginPath();
-            ctx.moveTo(px, py - r);
-            ctx.lineTo(px + r, py);
-            ctx.lineTo(px, py + r);
-            ctx.lineTo(px - r, py);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-          } else {
-            ctx.beginPath();
-            ctx.arc(px, py, isFocus ? 4.5 : 3.2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
-
-          // Highlight halo behind focused or BOSS monster sprite
-          const strokeBox = (bx, by, bw, bh, br, fillCol, strokeCol, lw) => {
-            ctx.beginPath();
-            ctx.moveTo(bx + br, by);
-            ctx.arcTo(bx + bw, by, bx + bw, by + bh, br);
-            ctx.arcTo(bx + bw, by + bh, bx, by + bh, br);
-            ctx.arcTo(bx, by + bh, bx, by, br);
-            ctx.arcTo(bx, by, bx + bw, by, br);
-            ctx.closePath();
-            if (fillCol) { ctx.fillStyle = fillCol; ctx.fill(); }
-            if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = lw; ctx.stroke(); }
-          };
-          if (isFocus) {
-            strokeBox(drawX - 3, drawY - 3, dw + 6, dh + 6, 7, "rgba(253, 224, 71, 0.22)", "#fde047", 1.8);
-          } else if (isBoss) {
-            strokeBox(drawX - 2, drawY - 2, dw + 4, dh + 4, 6, null, "rgba(251, 191, 36, 0.85)", 1.4);
-          }
-
-          // Subtle drop shadow so pixel art pops cleanly over dark minimap
-          ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
-          ctx.shadowBlur = isFocus ? 8 : 4;
-          ctx.shadowOffsetY = 1;
-          ctx.imageSmoothingEnabled = dw < sw * 0.75;
-          ctx.drawImage(atlasImg, sx, sy, sw, sh, drawX, drawY, dw, dh);
-        } else {
-          if (isFocus) {
-            ctx.strokeStyle = "#fde047";
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(px, py, 12, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-
-          ctx.fillStyle = col;
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = isFocus ? 2.4 : 1.6;
-
-          if (isBoss) {
-            const r = isFocus ? 9 : 7.5;
-            ctx.beginPath();
-            ctx.arc(px, py, r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.fillStyle = "#fef08a";
-            ctx.beginPath();
-            ctx.arc(px, py, 2.5, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (mt !== 0) {
-            const r = isFocus ? 7.5 : 6;
-            ctx.beginPath();
-            ctx.moveTo(px, py - r);
-            ctx.lineTo(px + r, py);
-            ctx.lineTo(px, py + r);
-            ctx.lineTo(px - r, py);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-          } else {
-            const r = isFocus ? 7 : 5.2;
-            ctx.beginPath();
-            ctx.arc(px, py, r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
+        if (focusIdx >= 0) {
+          drawSpawnItem(focusIdx, true);
         }
-        ctx.restore();
-      };
-
-      let focusIdx = -1;
-      for (let i = 0; i < spawns.length; i++) {
-        if (this.filterMobId != null && spawns[i][0] !== this.filterMobId) continue;
-        if (activeHit && activeHit.kind === "spawn" && activeHit.idx === i) {
-          focusIdx = i;
-          continue;
-        }
-        drawSpawnItem(i, false);
-      }
-      if (focusIdx >= 0) {
-        drawSpawnItem(focusIdx, true);
       }
 
       ctx.restore();
+    }
+  }
+
+  // ==================== MODAL 1B: ROUTE PORTAL NAVIGATION MODAL (PORTALS ONLY, NO MONSTERS) ====================
+  async function openRouteMapModal(stepIdx) {
+    const stop = activeRouteStops[stepIdx];
+    if (!stop) return;
+    const nd = navNodes.get(stop.mapId);
+    if (!nd) return;
+    const reqSeq = ++mapModalOpenSeq;
+
+    closeAllModals(false);
+    const modal = $("#mapModal");
+    modal.classList.add("open");
+    document.body.style.overflow = "hidden";
+
+    const total = activeRouteStops.length;
+    const stepLabel = stop.isDest ? `终点（第 ${total}/${total} 站）` : `第 ${stepIdx + 1} / ${total} 站`;
+    $("#mapModalTitle").textContent = `${nd.mn}`;
+    $("#mapModalSub").innerHTML = [
+      `<span class="badge b-cat-normal">🧭 路径传送门视图 · ${stepLabel}</span>`,
+      `<span>${esc(nd.regCn)}${nd.sn && nd.sn !== nd.mn ? " · " + esc(nd.sn) : ""}</span>`,
+    ].join("");
+
+    // Parallel load chunk + minimap atlas only (NO mob sprites!)
+    const mmUrl = getAtlasUrlByIdx(nd.mmIdx);
+    if (mmUrl) loadImageCached(mmUrl);
+    const detailPromise = loadMapDetailByChunk(nd.id, nd.ck);
+
+    const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
+    const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
+    const inText = stop.isStart
+      ? "🚩 本路线起点"
+      : `${stop.inLabel || "入口"}（从 ${prevNode ? prevNode.mn : "上一图"} 来）`;
+    const outText = stop.isDest
+      ? "🏁 已抵达本次路线终点"
+      : (stop.edge.kind <= 2
+        ? `进入【${stop.edge.label || "传送门"}】→ ${nextNode ? nextNode.mn : ""}`
+        : `${stop.edge.label}`);
+
+    const body = $("#mapModalBody");
+    const hasMm = nd.mmIdx != null && nd.mmIdx >= 0;
+    body.innerHTML = `
+      <div class="route-modal-nav">
+        <div class="route-modal-io">
+          <span class="r-io-tag ${stop.isStart ? "is-start" : "is-in"}">🟢 进图：${esc(inText)}</span>
+          <span class="r-io-tag ${stop.isDest ? "is-arrive" : "is-out"}">${stop.isDest ? "🏁" : "🟠 出口："} ${esc(outText)}</span>
+        </div>
+        <div class="route-modal-btns">
+          <button type="button" class="rmodal-step-btn" data-route-step="${stepIdx - 1}" ${stepIdx <= 0 ? "disabled" : ""}>← 上一步</button>
+          <button type="button" class="rmodal-step-btn" data-route-step="${stepIdx + 1}" ${stepIdx >= total - 1 ? "disabled" : ""}>下一步 →</button>
+        </div>
+      </div>
+
+      ${stop.edge && stop.edge.note ? `<div class="r-step-note" style="padding:2px 4px">💡 ${esc(stop.edge.note)}</div>` : ""}
+
+      <div class="section-box">
+        <div class="sec-head">
+          <div class="sec-title">🚪 传送门进出分布图（已隐藏怪物 · 可拖拽缩放）</div>
+        </div>
+        <div class="viewer-toolbar">
+          <div class="viewer-toggles">
+            ${hasMm ? `<button type="button" class="vbtn on" data-toggle="minimap">🗺️ 小地图</button>` : ""}
+            <button type="button" class="vbtn on" data-toggle="foothold">📐 地形线</button>
+            <button type="button" class="vbtn on" data-toggle="portals">🚪 传送门</button>
+          </div>
+          <div class="viewer-zoom">
+            <button type="button" class="vbtn" data-zoom="in">＋</button>
+            <button type="button" class="vbtn" data-zoom="out">－</button>
+            <button type="button" class="vbtn" data-zoom="fit">适应窗口</button>
+          </div>
+        </div>
+        <div class="spawn-info-bar" id="spawnInfoBar">
+          <span>💡 <b>🟢 绿色方块 = 进图入口</b> · <b>🟠 橙色发光方块 = 下一图出口</b> · 其余无关传送门已淡化。</span>
+        </div>
+        <div class="canvas-frame" id="canvasFrame">
+          <canvas id="mapCanvas"></canvas>
+          <div class="canvas-loading-overlay" id="canvasLoadingOverlay">
+            <div class="spinner"></div>
+            <div>正在加载地形与传送门坐标...</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="routeModalPortalList"></div>
+    `;
+
+    let detail = null;
+    try {
+      detail = await detailPromise;
+    } catch (e) {
+      if (reqSeq !== mapModalOpenSeq) return;
+      const ov = $("#canvasLoadingOverlay");
+      if (ov) ov.innerHTML = `<div style="color:#fca5a5">传送门坐标加载失败：${esc(e.message)}</div>`;
+      return;
+    }
+    if (reqSeq !== mapModalOpenSeq) return;
+    if (!detail) {
+      const ov = $("#canvasLoadingOverlay");
+      if (ov) ov.innerHTML = `<div>该地图暂无地形坐标数据。</div>`;
+      return;
+    }
+
+    const ov = $("#canvasLoadingOverlay");
+    if (ov) ov.hidden = true;
+
+    const routeContext = {
+      prevMapId: stop.fromMapId,
+      prevMapName: prevNode ? prevNode.mn : "",
+      nextMapId: stop.toMapId,
+      nextMapName: nextNode ? nextNode.mn : "",
+      inCoord: stop.inCoord,
+      outCoord: stop.outCoord,
+      isStart: stop.isStart,
+      isDest: stop.isDest,
+    };
+
+    activeMapViewer = new MapCanvasViewer({
+      canvas: $("#mapCanvas"),
+      frame: $("#canvasFrame"),
+      infoBar: $("#spawnInfoBar"),
+      mapObj: { id: nd.id, mobs: [] },
+      detail,
+      mobColorMap: new Map(),
+      routeContext,
+      portalOnly: true,
+    });
+
+    // Render clean portal summary list (Exit & Entry pinned first, NO monsters!)
+    const pSlot = $("#routeModalPortalList");
+    if (pSlot && detail.p && detail.p.length) {
+      const cls = _classifyRoutePortals(detail, routeContext);
+      const sortedIdx = detail.p
+        .map((p, idx) => ({ p, idx, role: cls.roles[idx] }))
+        .filter((x) => x.role !== "other" || (x.p[3] !== 999999999 && x.p[3] !== nd.id))
+        .sort((a, b) => {
+          const rk = { exit: 0, entry: 1, other: 2 };
+          return rk[a.role] - rk[b.role] || a.p[0] - b.p[0];
+        });
+      if (sortedIdx.length) {
+        const rows = sortedIdx.map(({ p, role }) => {
+          const badge = role === "exit"
+            ? `<span class="badge" style="background:#ffedd5;color:#c2410c;border:1px solid #fb923c">🟠 本步出口</span>`
+            : role === "entry"
+              ? `<span class="badge" style="background:#d1fae5;color:#065f46;border:1px solid #34d399">🟢 本步入口</span>`
+              : `<span class="badge b-reg" style="opacity:0.7">其他传送门</span>`;
+          const tNode = navNodes.get(p[3]);
+          const destNm = p[5] || (tNode ? tNode.mn : (role === "exit" && nextNode ? nextNode.mn : "特殊光门"));
+          return `
+            <tr style="${role === "other" ? "opacity:0.65" : "background:#fffbeb"}">
+              <td>${badge}</td>
+              <td style="font-weight:700;color:#0f172a">${esc(destNm)}</td>
+              <td style="color:#64748b;white-space:nowrap">(${p[0]}, ${p[1]})</td>
+            </tr>
+          `;
+        }).join("");
+        pSlot.innerHTML = `
+          <div class="section-box">
+            <div class="sec-head"><div class="sec-title">🚪 本图连通传送门 (${sortedIdx.length})</div></div>
+            <div class="boss-table-wrap">
+              <table class="detail-table">
+                <thead><tr><th>路线标记</th><th>通往地图</th><th>坐标</th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
     }
   }
 
@@ -2616,8 +3205,24 @@
     `;
   }
 
-  // ==================== TAB 5: ROUTE PLANNER & DIJKSTRA ENGINE ====================
+  // ==================== TAB 5: ROUTE PLANNER, W-WORLDMAP OVERVIEW & GEO TRANSIT ====================
+  async function ensureWorldMapIndex() {
+    if (wmIndexData) return wmIndexData;
+    if (!wmIndexPromise) {
+      wmIndexPromise = fetch("data/worldmaps/wm_index.json")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((d) => {
+          wmIndexData = d;
+          return wmIndexData;
+        });
+    }
+    return wmIndexPromise;
+  }
+
   async function ensureNavGraph() {
+    // Warm W-WorldMap coordinate index in parallel
+    ensureWorldMapIndex();
     if (navGraphData) return navGraphData;
     if (!navGraphPromise) {
       navGraphPromise = fetch("data/nav_graph.json")
@@ -2633,7 +3238,7 @@
           const regLabels = (DATA && DATA.regions) || {};
           const list = [];
           for (const n of d.nodes || []) {
-            const [id, rIdx, sn, mn, flags] = n;
+            const [id, rIdx, sn, mn, flags, ck, mmIdx] = n;
             const regKey = regKeys[rIdx] || "unknown";
             const regCn = regLabels[regKey] || regKey;
             const obj = {
@@ -2645,6 +3250,8 @@
               isTown: Boolean(flags & 1),
               hasMobs: Boolean(flags & 2),
               isHub: Boolean(flags & 4),
+              ck: ck != null ? ck : -1,
+              mmIdx: mmIdx != null ? mmIdx : -1,
               _search: `${mn} ${sn} ${regCn}`.toLowerCase(),
             };
             navNodes.set(id, obj);
@@ -2657,7 +3264,7 @@
           const labels = d.labels || [];
           const notes = d.notes || [];
           for (const e of d.edges || []) {
-            const [u, v, kind, li, cost, ni] = e;
+            const [u, v, kind, li, cost, ni, inLi, sx, sy, tx, ty] = e;
             const arr = navAdj.get(u);
             if (arr) {
               arr.push({
@@ -2666,6 +3273,11 @@
                 label: li >= 0 ? labels[li] : "",
                 cost,
                 note: ni >= 0 ? notes[ni] : "",
+                inLabel: inLi != null && inLi >= 0 ? labels[inLi] : "",
+                sx: sx != null ? sx : null,
+                sy: sy != null ? sy : null,
+                tx: tx != null ? tx : null,
+                ty: ty != null ? ty : null,
               });
             }
           }
@@ -2691,7 +3303,6 @@
     if (!navNodes.has(fromId) || !navNodes.has(toId)) return null;
     if (fromId === toId) return { cost: 0, steps: [] };
 
-    // Lightweight binary min-heap for fast <2ms Dijkstra across 1,623 nodes
     const heap = [[0, fromId]];
     const push = (item) => {
       heap.push(item);
@@ -2780,6 +3391,7 @@
     renderQuickHubChips();
   }
 
+  // Clean Map & Town-only route dropdown (zero monster clutter)
   function renderRouteDropdown(which, rawQuery) {
     const drop = $(which === "from" ? "#routeFromDrop" : "#routeToDrop");
     if (!drop || !navGraphData) return;
@@ -2787,7 +3399,6 @@
     const rows = [];
 
     if (!q) {
-      // Show curated popular hubs when focused empty
       for (const h of (navGraphData.hubs || []).slice(0, 14)) {
         const nd = navNodes.get(h.id);
         if (!nd) continue;
@@ -2802,7 +3413,6 @@
         `);
       }
     } else {
-      // 1. Match navigable maps (towns/hubs & exact matches prioritized)
       const mapMatches = [];
       for (const nd of navSearchList) {
         if (nd._search.includes(q)) mapMatches.push(nd);
@@ -2814,11 +3424,11 @@
         const as = a.mn.toLowerCase().startsWith(q) ? 1 : 0;
         const bs = b.mn.toLowerCase().startsWith(q) ? 1 : 0;
         if (bs !== as) return bs - as;
-        return (b.isHub ? 1 : 0) - (a.isHub ? 1 : 0) || (b.isTown ? 1 : 0) - (a.isTown ? 1 : 0) || (b.hasMobs ? 1 : 0) - (a.hasMobs ? 1 : 0);
+        return (b.isHub ? 1 : 0) - (a.isHub ? 1 : 0) || (b.isTown ? 1 : 0) - (a.isTown ? 1 : 0);
       });
 
-      for (const nd of mapMatches.slice(0, 10)) {
-        const ico = nd.isTown ? "🏙️" : nd.hasMobs ? "⚔️" : "🗺️";
+      for (const nd of mapMatches.slice(0, 14)) {
+        const ico = nd.isTown ? "🏙️" : "🗺️";
         rows.push(`
           <button type="button" class="route-opt" data-rpick="${which}" data-rmap="${nd.id}">
             <span class="route-opt-main">
@@ -2829,39 +3439,13 @@
           </button>
         `);
       }
-
-      // 2. For Destination box, ALSO suggest top spawn maps when user types a monster name!
-      if (which === "to" && DATA && DATA.mobs) {
-        const mobMatches = [];
-        for (const m of DATA.mobs) {
-          if (m.maps && m.maps.length && m._search.includes(q)) {
-            mobMatches.push(m);
-          }
-        }
-        mobMatches.sort((a, b) => (b.n.toLowerCase() === q ? 1 : 0) - (a.n.toLowerCase() === q ? 1 : 0) || (b.mc || 0) - (a.mc || 0));
-        for (const m of mobMatches.slice(0, 5)) {
-          const topEntry = m.maps.find(([mid]) => navNodes.has(mid));
-          if (!topEntry) continue;
-          const [mid, cnt] = topEntry;
-          const nd = navNodes.get(mid);
-          rows.push(`
-            <button type="button" class="route-opt" data-rpick="to" data-rmap="${nd.id}">
-              <span class="route-opt-main">
-                ${renderSpriteHtml(m, "xs")}
-                <span class="route-opt-name">刷「${esc(m.n)}」→ ${esc(nd.mn)}</span>
-              </span>
-              <span class="route-opt-sub">×${cnt}点 · ${esc(nd.sn || nd.regCn)}</span>
-            </button>
-          `);
-        }
-      }
     }
 
     if (rows.length) {
       drop.innerHTML = rows.join("");
       drop.hidden = false;
     } else {
-      drop.innerHTML = `<div style="padding:10px;font-size:12.5px;color:#64748b;text-align:center">未找到匹配地图，试试输入城镇或地图关键字</div>`;
+      drop.innerHTML = `<div style="padding:10px;font-size:12.5px;color:#64748b;text-align:center">未找到匹配地图，试试输入城镇或地图名称</div>`;
       drop.hidden = false;
     }
   }
@@ -2873,6 +3457,404 @@
     if (td) td.hidden = true;
   }
 
+  // ==================== IN-GAME 'W' WORLDMAP ROUTE LINE OVERVIEW ====================
+  function buildWorldMapTabs(stops) {
+    if (!wmIndexData || !wmIndexData.maps || !stops.length) return [];
+    const mapsMeta = wmIndexData.maps;
+    const detailMap = wmIndexData.detail || {};
+    const masterMap = wmIndexData.master || {};
+
+    // 1. Collect specific regional WorldMap tabs in traversal order
+    const byWm = new Map();
+    const order = [];
+    for (let i = 0; i < stops.length; i++) {
+      const st = stops[i];
+      const hit = detailMap[String(st.mapId)];
+      if (!hit) continue;
+      const [wmIdx, px, py] = hit;
+      if (!byWm.has(wmIdx)) {
+        byWm.set(wmIdx, []);
+        order.push(wmIdx);
+      }
+      const arr = byWm.get(wmIdx);
+      const nd = navNodes.get(st.mapId);
+      const isTransitFromPrev = Boolean(st.prevEdge && st.prevEdge.kind >= 3);
+      const prev = arr[arr.length - 1];
+      if (prev && prev.px === px && prev.py === py) {
+        prev.endStopIdx = i;
+        prev.isDest = prev.isDest || st.isDest;
+        if (st.isDest) prev.name = nd ? nd.mn : prev.name;
+      } else {
+        arr.push({
+          px, py,
+          stopIdx: i,
+          endStopIdx: i,
+          name: nd ? nd.mn : String(st.mapId),
+          isStart: st.isStart,
+          isDest: st.isDest,
+          isTransit: isTransitFromPrev,
+        });
+      }
+    }
+
+    // 2. Collect Master WorldMap ('WorldMap') points for cross-region overview
+    const masterPts = [];
+    for (let i = 0; i < stops.length; i++) {
+      const st = stops[i];
+      const hit = masterMap[String(st.mapId)];
+      if (!hit) continue;
+      const [px, py] = hit;
+      const nd = navNodes.get(st.mapId);
+      const isTransitFromPrev = Boolean(st.prevEdge && st.prevEdge.kind >= 3);
+      const prev = masterPts[masterPts.length - 1];
+      if (prev && prev.px === px && prev.py === py) {
+        prev.endStopIdx = i;
+        prev.isDest = prev.isDest || st.isDest;
+        if (st.isDest) prev.name = nd ? nd.mn : prev.name;
+      } else {
+        masterPts.push({
+          px, py,
+          stopIdx: i,
+          endStopIdx: i,
+          name: nd ? nd.mn : String(st.mapId),
+          isStart: st.isStart,
+          isDest: st.isDest,
+          isTransit: isTransitFromPrev,
+        });
+      }
+    }
+
+    const tabs = [];
+    const isMultiRegion = order.length >= 2 || masterPts.length >= 2;
+    const masterMeta = mapsMeta[0];
+    if (isMultiRegion && masterMeta && masterMeta[0] === "WorldMap" && masterPts.length >= 2) {
+      tabs.push({
+        key: masterMeta[0],
+        title: "🌍 全服大地图总览",
+        w: masterMeta[2],
+        h: masterMeta[3],
+        isMaster: true,
+        points: masterPts,
+      });
+    }
+
+    for (const wmIdx of order) {
+      const meta = mapsMeta[wmIdx];
+      const pts = byWm.get(wmIdx);
+      if (!meta || !pts || !pts.length) continue;
+      tabs.push({
+        key: meta[0],
+        title: `🗺️ ${meta[1]}`,
+        w: meta[2],
+        h: meta[3],
+        isMaster: false,
+        points: pts,
+      });
+    }
+
+    return tabs;
+  }
+
+  function _drawArrowAt(ctx, x1, y1, x2, y2, col) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    if (dist < 24) return;
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const sz = 7.5;
+    ctx.save();
+    ctx.fillStyle = col;
+    ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(mx + Math.cos(ang) * sz * 0.7, my + Math.sin(ang) * sz * 0.7);
+    ctx.lineTo(mx - Math.cos(ang - 0.55) * sz, my - Math.sin(ang - 0.55) * sz);
+    ctx.lineTo(mx - Math.cos(ang + 0.55) * sz, my - Math.sin(ang + 0.55) * sz);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  async function drawActiveWorldMapCanvas() {
+    const canvas = $("#wmOverviewCanvas");
+    const tab = activeWmTabs[activeWmTabIdx];
+    if (!canvas || !tab) return;
+
+    const imgUrl = `data/worldmaps/${tab.key}.webp`;
+    const img = await loadImageCached(imgUrl);
+    if (!canvas.isConnected || activeWmTabs[activeWmTabIdx] !== tab) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(300, rect.width || 640);
+    const cssH = Math.max(220, rect.height || Math.round((cssW * tab.h) / tab.w));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 1. Official in-game W-key WorldMap artwork
+    ctx.fillStyle = "#0b1222";
+    ctx.fillRect(0, 0, cssW, cssH);
+    if (img) {
+      ctx.drawImage(img, 0, 0, cssW, cssH);
+      // Very subtle dim veil so glowing route lines pop vividly on bright maps
+      ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+      ctx.fillRect(0, 0, cssW, cssH);
+    }
+
+    const sx = cssW / tab.w;
+    const sy = cssH / tab.h;
+    const pts = tab.points.map((p) => ({ ...p, x: p.px * sx, y: p.py * sy }));
+    activeWmHotspots = pts;
+
+    // 2. Route polyline segments (dark contrast halo + bright glowing core + arrowheads)
+    if (pts.length >= 2) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const isJump = tab.isMaster || b.isTransit;
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        // High-contrast outer dark casing
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.lineWidth = isJump ? 7.2 : 6.6;
+        if (isJump) ctx.setLineDash([10, 6]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        // Glowing inner route line
+        ctx.strokeStyle = isJump ? "#38bdf8" : "#fb923c";
+        ctx.lineWidth = isJump ? 3.8 : 3.6;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        _drawArrowAt(ctx, a.x, a.y, b.x, b.y, isJump ? "#bae6fd" : "#fef08a");
+      }
+    }
+
+    // 3. Draw intermediate waypoint dots first
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (i === 0 || i === pts.length - 1) continue;
+      ctx.save();
+      ctx.fillStyle = "#facc15";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Draw Start (Green) & End (Red-Orange) Beacons + Floating Labels on top
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const closeEnds = first && last && first !== last && Math.hypot(first.x - last.x, first.y - last.y) < 110;
+
+    if (first) {
+      ctx.save();
+      ctx.fillStyle = "rgba(16, 185, 129, 0.35)";
+      ctx.beginPath(); ctx.arc(first.x, first.y, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#10b981";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(first.x, first.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      const tag = first.isStart ? `起 · ${first.name}` : `入 · ${first.name}`;
+      _drawFloatingPill(ctx, first.x, closeEnds ? first.y + 21 : first.y - 21, tag, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", 11.5, cssW, cssH);
+    }
+
+    if (last && last !== first) {
+      ctx.save();
+      ctx.fillStyle = "rgba(244, 63, 94, 0.38)";
+      ctx.beginPath(); ctx.arc(last.x, last.y, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f43f5e";
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(last.x, last.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      const tag = last.isDest ? `终 · ${last.name}` : `出 · ${last.name}`;
+      _drawFloatingPill(ctx, last.x, last.y - 22, tag, "rgba(159, 18, 57, 0.95)", "#fda4af", "#fff1f2", 11.5, cssW, cssH);
+    }
+
+    ctx.restore();
+  }
+
+  function buildWorldMapOverviewHtml(stops) {
+    activeWmTabs = buildWorldMapTabs(stops);
+    activeWmTabIdx = 0;
+    if (!activeWmTabs.length) return "";
+
+    const tabsHtml = activeWmTabs.map((t, idx) => `
+      <button type="button" class="wm-tab-btn${idx === 0 ? " active" : ""}" data-wm-tab="${idx}">${esc(t.title)}</button>
+    `).join("");
+
+    return `
+      <div class="wm-overview-card" id="wmOverviewCard">
+        <div class="wm-ov-head">
+          <div class="wm-ov-title">🗺️ 游戏 W 键大地图路线总览</div>
+          <div class="wm-ov-tabs">${tabsHtml}</div>
+        </div>
+        <div class="wm-canvas-stage">
+          <canvas id="wmOverviewCanvas"></canvas>
+        </div>
+        <div class="wm-ov-foot">
+          <div class="wm-ov-legend">
+            <span>🟢 起点/进入</span>
+            <span>🟠 陆地步行路线</span>
+            <span>🔵 跨区交通/捷径</span>
+            <span>🔴 终点/离开</span>
+          </div>
+          <span id="wmHoverTip">点击大地图上的节点可直达下方对应步骤</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindWorldMapCanvasClick() {
+    const canvas = $("#wmOverviewCanvas");
+    if (!canvas) return;
+    canvas.addEventListener("click", (e) => {
+      if (!activeWmHotspots.length) return;
+      const r = canvas.getBoundingClientRect();
+      const mx = e.clientX - r.left;
+      const my = e.clientY - r.top;
+      let best = null, bestD = 26;
+      for (const p of activeWmHotspots) {
+        const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      if (best) {
+        const stepEl = document.getElementById(`rstep-${best.stopIdx}`);
+        if (stepEl) {
+          const detParent = stepEl.closest("details");
+          if (detParent && !detParent.open) detParent.open = true;
+          stepEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          stepEl.classList.add("is-flash");
+          setTimeout(() => stepEl.classList.remove("is-flash"), 1400);
+        }
+      }
+    });
+    canvas.addEventListener("mousemove", (e) => {
+      if (!activeWmHotspots.length) return;
+      const r = canvas.getBoundingClientRect();
+      const mx = e.clientX - r.left;
+      const my = e.clientY - r.top;
+      let best = null, bestD = 22;
+      for (const p of activeWmHotspots) {
+        const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bestD) { bestD = d; best = p; }
+      }
+      const tip = $("#wmHoverTip");
+      if (tip) {
+        tip.textContent = best
+          ? `📍 第 ${best.stopIdx + 1} 站 · ${best.name}（点击跳到该步传送门图）`
+          : "点击大地图上的节点可直达下方对应步骤";
+      }
+    });
+  }
+
+  // ==================== INLINE STEP PORTAL MINI-MAP LAZY HYDRATION ====================
+  async function hydrateMiniCanvas(canvas) {
+    if (!canvas || canvas.dataset.hydrated === "1") return;
+    const stepIdx = Number(canvas.dataset.miniStep);
+    const stop = activeRouteStops[stepIdx];
+    if (!stop) return;
+    const nd = navNodes.get(stop.mapId);
+    if (!nd) return;
+    canvas.dataset.hydrated = "1";
+
+    const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
+    const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
+    const routeContext = {
+      prevMapId: stop.fromMapId,
+      prevMapName: prevNode ? prevNode.mn : "",
+      nextMapId: stop.toMapId,
+      nextMapName: nextNode ? nextNode.mn : "",
+      inCoord: stop.inCoord,
+      outCoord: stop.outCoord,
+      isStart: stop.isStart,
+      isDest: stop.isDest,
+    };
+
+    const mmUrl = getAtlasUrlByIdx(nd.mmIdx);
+    const mmPromise = mmUrl ? loadImageCached(mmUrl) : Promise.resolve(null);
+    let detail = null;
+    try {
+      detail = await loadMapDetailByChunk(nd.id, nd.ck);
+    } catch {
+      return;
+    }
+    if (!detail || !canvas.isConnected) return;
+
+    // Immediate first draw with footholds + ladders + Green Entry + Glowing Orange Exit!
+    renderMiniPortalScene(canvas, detail, null, nd.id, routeContext);
+
+    // Seamless minimap backdrop paint once WebP resolves (with detail.mm.a fallback)
+    let mmImg = await mmPromise;
+    if (!mmImg && detail.mm && detail.mm.a != null) {
+      const fbUrl = getAtlasUrlByIdx(detail.mm.a);
+      if (fbUrl) mmImg = await loadImageCached(fbUrl);
+    }
+    if (mmImg && canvas.isConnected) {
+      renderMiniPortalScene(canvas, detail, mmImg, nd.id, routeContext);
+    }
+  }
+
+  function mountMiniPortalObservers() {
+    if (miniCanvasObserver) {
+      miniCanvasObserver.disconnect();
+      miniCanvasObserver = null;
+    }
+    if (!state.routeShowStepMaps) return;
+    const canvases = $$("#routeResultBox .r-mini-canvas");
+    if (!canvases.length) return;
+
+    if ("IntersectionObserver" in window) {
+      miniCanvasObserver = new IntersectionObserver((entries) => {
+        for (const ent of entries) {
+          if (ent.isIntersecting) {
+            hydrateMiniCanvas(ent.target);
+            miniCanvasObserver.unobserve(ent.target);
+          }
+        }
+      }, { rootMargin: "260px 0px" });
+      for (const c of canvases) {
+        // Don't observe hidden canvases inside closed <details> until expanded
+        const closedDet = c.closest("details:not([open])");
+        if (!closedDet) miniCanvasObserver.observe(c);
+      }
+    } else {
+      for (const c of canvases) {
+        if (!c.closest("details:not([open])")) hydrateMiniCanvas(c);
+      }
+    }
+
+    // Hydrate inner tower step mini-maps as soon as user expands a collapsed tower group
+    $$("#routeResultBox details.r-tower-group").forEach((det) => {
+      det.addEventListener("toggle", () => {
+        if (det.open) {
+          det.querySelectorAll(".r-mini-canvas").forEach((c) => {
+            if (miniCanvasObserver) miniCanvasObserver.observe(c);
+            else hydrateMiniCanvas(c);
+          });
+        }
+      });
+    });
+  }
+
   function _towerKey(mapName) {
     if (!mapName) return "";
     if (mapName.startsWith("通天塔<")) return "通天塔";
@@ -2880,36 +3862,340 @@
     return "";
   }
 
-  function _buildRouteStepHtml(stepNum, st) {
-    const uNode = navNodes.get(st.from);
-    const vNode = navNodes.get(st.to);
-    const ed = st.edge;
-    const isShip = ed.kind === 3;
-    const isFast = ed.kind === 4;
-    const isShortcut = ed.kind === 5;
-    const rowCls = isShortcut ? "is-shortcut" : isShip ? "is-transit" : isFast ? "is-fast" : "";
+  function _buildRouteStopHtml(stopIdx, stop) {
+    const nd = navNodes.get(stop.mapId);
+    const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
+    const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
+    const ed = stop.edge;
 
-    const actionText = ed.kind <= 2
-      ? `进入【${ed.label || "传送门"}】→ ${vNode ? vNode.mn : ""}`
-      : `${ed.label}`;
+    let rowCls = "";
+    if (stop.isDest) rowCls = "is-dest";
+    else if (ed) {
+      if (ed.kind === 5) rowCls = "is-shortcut";
+      else if (ed.kind === 3) rowCls = "is-transit";
+      else if (ed.kind === 4) rowCls = "is-fast";
+    }
 
-    const mapBtn = mapById.has(st.from)
-      ? `<button type="button" class="mini-map-link" data-jump-map="${st.from}">📍 看点位图</button>`
+    const badgeIdx = stop.isDest ? "终" : String(stopIdx + 1);
+    const inTagHtml = stop.isStart
+      ? `<span class="r-io-tag is-start">🚩 起点出发</span>`
+      : `<span class="r-io-tag is-in">🟢 进图：${esc(stop.inLabel || "入口")}（从 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`;
+
+    let outTagHtml = "";
+    if (stop.isDest) {
+      outTagHtml = `<span class="r-io-tag is-arrive">🏁 抵达终点：${esc(nd ? nd.mn : "")}</span>`;
+    } else if (ed) {
+      const outTxt = ed.kind <= 2
+        ? `${ed.label || "传送门"} → ${nextNode ? nextNode.mn : ""}`
+        : ed.label;
+      outTagHtml = `<span class="r-io-tag is-out">🟠 出口：${esc(outTxt)}</span>`;
+    }
+
+    const hasDetail = nd && nd.ck >= 0;
+    const hasOutPortal = Boolean(stop.outCoord || (ed && ed.kind <= 2));
+    const miniChips = [];
+    if (!stop.isStart) miniChips.push(`<span>🟢 进</span>`);
+    if (!stop.isDest) {
+      miniChips.push(hasOutPortal ? `<span>🟠 出</span>` : `<span>🚕 本步找NPC/交通换乘</span>`);
+    }
+    miniChips.push(`<span style="opacity:0.65">其余门已淡化</span>`);
+
+    const miniMapHtml = (state.routeShowStepMaps && hasDetail) ? `
+      <div class="r-mini-map-wrap" data-route-step="${stopIdx}" title="点击放大交互查看传送门">
+        <canvas class="r-mini-canvas" data-mini-step="${stopIdx}"></canvas>
+        <div class="r-mini-legend-chip">${miniChips.join("")}</div>
+        <div class="r-mini-overlay-badge">🔍 点击放大传送门图</div>
+      </div>
+    ` : "";
+
+    const zoomBtn = hasDetail
+      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">🚪 看传送门图</button>`
       : "";
 
     return `
-      <div class="r-step ${rowCls}">
-        <span class="r-step-idx">${stepNum}</span>
+      <div class="r-step ${rowCls}" id="rstep-${stopIdx}">
+        <span class="r-step-idx">${badgeIdx}</span>
         <div class="r-step-body">
           <div class="r-step-top">
-            <span class="r-map-name">${esc(uNode ? uNode.mn : String(st.from))}</span>
-            ${uNode && uNode.sn ? `<span class="badge b-reg">${esc(uNode.sn)}</span>` : ""}
-            <span class="r-action-pill">${esc(actionText)}</span>
-            ${mapBtn}
+            <span class="r-map-name">${stop.isDest ? "🏁 " : ""}${esc(nd ? nd.mn : String(stop.mapId))}</span>
+            ${nd && nd.sn && nd.sn !== nd.mn ? `<span class="badge b-reg">${esc(nd.sn)}</span>` : ""}
+            ${zoomBtn}
           </div>
-          ${ed.note ? `<div class="r-step-note">💡 ${esc(ed.note)}</div>` : ""}
+          <div class="r-io-row">
+            ${inTagHtml}
+            ${outTagHtml}
+          </div>
+          ${ed && ed.note ? `<div class="r-step-note">💡 ${esc(ed.note)}</div>` : ""}
+          ${miniMapHtml}
         </div>
       </div>
+    `;
+  }
+
+  // ==================== REDESIGNED GAME-GEOGRAPHY CROSS-REGION TRANSIT STAR-MAP ====================
+  // Coordinates aligned faithfully with the real MapleStory 'W' World Map layout (1000 x 540)
+  const GEO_ZONES = [
+    { id: "rainbow",  name: "彩虹岛",       sub: "新手起点",       hubId: 10000,     x: 205, y: 66,  w: 112, h: 46, core: false },
+    { id: "victoria", name: "金银岛",       sub: "射手/密林/废都/明珠", hubId: 100000000, x: 116, y: 192, w: 146, h: 56, core: true },
+    { id: "aqua",     name: "水下世界",     sub: "海豚中转",       hubId: 230000000, x: 292, y: 206, w: 118, h: 48, core: false },
+    { id: "orbis",    name: "天空之城",     sub: "全服空运中枢",   hubId: 200000000, x: 478, y: 108, w: 142, h: 56, core: true },
+    { id: "elnath",   name: "冰峰雪域",     sub: "通天塔/废矿/狮城", hubId: 211000000, x: 682, y: 162, w: 132, h: 50, core: false },
+    { id: "ludi",     name: "玩具城",       sub: "玩具塔/艾琳森林", hubId: 220000000, x: 466, y: 274, w: 132, h: 52, core: true },
+    { id: "omega",    name: "地球防御本部", sub: "司令室/霍夫卡",  hubId: 221000000, x: 356, y: 368, w: 132, h: 48, core: false },
+    { id: "kft",      name: "童话村",       sub: "赫丽奥斯/井口",  hubId: 222000000, x: 566, y: 364, w: 118, h: 48, core: false },
+    { id: "tot",      name: "时间神殿",     sub: "神木村飞往",     hubId: 270000100, x: 102, y: 422, w: 118, h: 46, core: false },
+    { id: "leafre",   name: "神木村",       sub: "米纳尔森林",     hubId: 240000000, x: 248, y: 470, w: 124, h: 50, core: true },
+    { id: "ariant",   name: "阿里安特",     sub: "尼哈沙漠",       hubId: 260000000, x: 502, y: 478, w: 122, h: 48, core: false },
+    { id: "magatia",  name: "玛加提亚",     sub: "炼金术士小镇",   hubId: 261000000, x: 700, y: 454, w: 122, h: 48, core: false },
+    { id: "mulung",   name: "武陵",         sub: "寺院乘鹤",       hubId: 250000000, x: 882, y: 228, w: 114, h: 48, core: false },
+    { id: "herb",     name: "百草堂",       sub: "呼啸的大海",     hubId: 251000000, x: 882, y: 368, w: 114, h: 48, core: false },
+  ];
+  const GEO_ZONE_BY_ID = new Map(GEO_ZONES.map((z) => [z.id, z]));
+
+  const GEO_LINKS = [
+    { u: "rainbow",  v: "victoria", type: "walk",  label: "出岛(单向)",     oneWay: true,  bend: -12 },
+    { u: "victoria", v: "orbis",    type: "ship",  label: "🚢 坐船 20m",    oneWay: false, bend: -58 },
+    { u: "victoria", v: "leafre",   type: "short", label: "🌱 魔法种子 3w", oneWay: false, bend: 44 },
+    { u: "victoria", v: "omega",    type: "short", label: "🚪 霍夫卡 22h",  oneWay: false, bend: 30 },
+    { u: "ariant",   v: "victoria", type: "fast",  label: "🧞 飞毯(单向)",  oneWay: true,  bend: -96 },
+    { u: "orbis",    v: "ludi",     type: "ship",  label: "🚢 坐船 10m",    oneWay: false, bend: -10 },
+    { u: "orbis",    v: "leafre",   type: "ship",  label: "🚢 坐船 10m",    oneWay: false, bend: -62 },
+    { u: "orbis",    v: "ariant",   type: "ship",  label: "🚢 坐船 10m",    oneWay: false, bend: 88 },
+    { u: "orbis",    v: "mulung",   type: "fast",  label: "🕊️ 乘鹤 1m20s", oneWay: false, bend: -56 },
+    { u: "orbis",    v: "elnath",   type: "walk",  label: "🗼 通天塔/卷",   oneWay: false, bend: -14 },
+    { u: "elnath",   v: "aqua",     type: "walk",  label: "通天塔 B2",      oneWay: false, bend: 30 },
+    { u: "ludi",     v: "omega",    type: "walk",  label: "🗼 玩具塔/小盒", oneWay: false, bend: -10 },
+    { u: "ludi",     v: "kft",      type: "fast",  label: "🛗 电梯1m/小盒", oneWay: false, bend: 12 },
+    { u: "kft",      v: "aqua",     type: "fast",  label: "🐬 海豚/下井",   oneWay: false, bend: 24 },
+    { u: "mulung",   v: "herb",     type: "fast",  label: "🕊️ 乘鹤秒到",   oneWay: false, bend: 0 },
+    { u: "herb",     v: "aqua",     type: "fast",  label: "🐬 海豚秒到",    oneWay: false, bend: 68 },
+    { u: "ariant",   v: "magatia",  type: "fast",  label: "🐪 骆驼秒到",    oneWay: false, bend: 14 },
+    { u: "leafre",   v: "tot",      type: "fast",  label: "🐉 变身火龙",    oneWay: false, bend: 10 },
+  ];
+
+  function getGeoZoneId(mapId) {
+    const id = Number(mapId);
+    if (id < 100000) return "rainbow";
+    if (id >= 100000000 && id < 200000000) return "victoria";
+    if (id >= 200000000 && id < 210000000) return "orbis";
+    if (id >= 211000000 && id < 220000000) return "elnath";
+    if (id >= 220000000 && id < 221000000) return "ludi";
+    if (id >= 221000000 && id < 222000000) return "omega";
+    if (id >= 222000000 && id < 223000000) return "kft";
+    if (id >= 230000000 && id < 240000000) return "aqua";
+    if (id >= 240000000 && id < 250000000) return "leafre";
+    if (id >= 250000000 && id < 251000000) return "mulung";
+    if (id >= 251000000 && id < 252000000) return "herb";
+    if (id >= 260000000 && id < 261000000) return "ariant";
+    if (id >= 261000000 && id < 262000000) return "magatia";
+    if (id >= 270000000 && id < 280000000) return "tot";
+    if (id >= 300000000 && id < 310000000) return "ludi";
+    return null; // Overseas / special zones (Japan, Singapore, NLC, Heliseum, Shaolin, etc.)
+  }
+
+  function _geoCurve(a, b, bend) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+    const cx = (a.x + b.x) / 2 + nx * bend;
+    const cy = (a.y + b.y) / 2 + ny * bend;
+    // Point on quadratic Bezier at t=0.5 for label placement
+    const mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
+    const my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+    return {
+      d: `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x} ${b.y}`,
+      mx, my,
+    };
+  }
+
+  function renderGeoTransitMap(activeRes) {
+    const wrap = $("#geoTransitSvgWrap");
+    const strip = $("#geoActiveStrip");
+    const sub = $("#geoTransitSub");
+    if (!wrap) return;
+
+    // Derive traversed zone sequence & transitions from active route
+    const hasRoute = Boolean(activeRes && activeRes.steps && activeRes.steps.length > 0);
+    const zoneSeq = [];
+    const zoneOrderMap = new Map();
+    const activePairLabels = new Map();
+    const overseasTags = [];
+
+    if (hasRoute) {
+      const pushZone = (zId) => {
+        if (!zId) return;
+        if (zoneSeq[zoneSeq.length - 1] !== zId) {
+          zoneSeq.push(zId);
+          if (!zoneOrderMap.has(zId)) zoneOrderMap.set(zId, zoneSeq.length);
+        }
+      };
+      pushZone(getGeoZoneId(activeRes.steps[0].from));
+      for (const st of activeRes.steps) {
+        const zu = getGeoZoneId(st.from);
+        const zv = getGeoZoneId(st.to);
+        if (zu && zv && zu !== zv) {
+          const k1 = `${zu}|${zv}`;
+          const k2 = `${zv}|${zu}`;
+          const shortLbl = st.edge.label ? st.edge.label.split("→")[0].trim() : "通行";
+          activePairLabels.set(k1, shortLbl);
+          activePairLabels.set(k2, shortLbl);
+        } else if (zu && !zv) {
+          const vNode = navNodes.get(st.to);
+          overseasTags.push(vNode ? (vNode.sn || vNode.mn) : "海外/次元区");
+        }
+        pushZone(zv);
+      }
+    }
+
+    const startZone = zoneSeq.length ? zoneSeq[0] : null;
+    const endZone = zoneSeq.length ? zoneSeq[zoneSeq.length - 1] : null;
+    const activeZoneSet = new Set(zoneSeq);
+
+    // Update top live cross-region breadcrumb strip
+    if (strip) {
+      if (hasRoute && zoneSeq.length >= 1) {
+        const parts = [];
+        for (let i = 0; i < zoneSeq.length; i++) {
+          const z = GEO_ZONE_BY_ID.get(zoneSeq[i]);
+          if (!z) continue;
+          const cls = i === 0 ? "is-start" : i === zoneSeq.length - 1 && !overseasTags.length ? "is-end" : "";
+          const prefix = i === 0 ? "🟢 " : (i === zoneSeq.length - 1 && !overseasTags.length ? "🔴 " : "🔵 ");
+          parts.push(`<span class="geo-strip-zone ${cls}">${prefix}${esc(z.name)}</span>`);
+          if (i < zoneSeq.length - 1) {
+            const lbl = activePairLabels.get(`${zoneSeq[i]}|${zoneSeq[i + 1]}`) || "通行";
+            parts.push(`<span class="geo-strip-edge">── ${esc(lbl)} ──▶</span>`);
+          }
+        }
+        if (overseasTags.length) {
+          parts.push(`<span class="geo-strip-edge">── ✈️/🌀直达 ──▶</span>`);
+          parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(overseasTags[0])}</span>`);
+        } else if (zoneSeq.length === 1) {
+          parts.push(`<span class="geo-strip-edge">· 同大区内通行，无需跨区坐船</span>`);
+        }
+        strip.innerHTML = `<span style="color:#94a3b8;font-size:12px">本次经过大区：</span>${parts.join("")}`;
+        strip.hidden = false;
+        if (sub) sub.textContent = "已根据当前规划路线自动高亮经过的大区与航线（未经过大区已淡化）；点击任意主城可重新规划";
+      } else {
+        strip.hidden = true;
+        if (sub) sub.textContent = "按游戏内 W 键世界地图真实地理方位排布；规划路线后将自动高亮本次经过的大区与换乘航线";
+      }
+    }
+
+    const colorByType = {
+      ship:  "#38bdf8",
+      fast:  "#34d399",
+      short: "#fbbf24",
+      walk:  "#94a3b8",
+    };
+
+    // Build SVG edges (dim non-active edges first, lit active edges on top!)
+    const dimEdgesSvg = [];
+    const litEdgesSvg = [];
+
+    for (const lk of GEO_LINKS) {
+      const a = GEO_ZONE_BY_ID.get(lk.u);
+      const b = GEO_ZONE_BY_ID.get(lk.v);
+      if (!a || !b) continue;
+      const pairKey = `${lk.u}|${lk.v}`;
+      const isLit = hasRoute && activePairLabels.has(pairKey);
+      const isDim = hasRoute && !isLit;
+      const { d, mx, my } = _geoCurve(a, b, lk.bend || 0);
+      const baseCol = colorByType[lk.type] || "#94a3b8";
+      const dash = lk.type === "short" ? `stroke-dasharray="7 4"` : "";
+
+      if (isLit) {
+        const pillTxt = lk.label;
+        const pw = Math.max(66, pillTxt.length * 10.5 + 16);
+        litEdgesSvg.push(`
+          <g class="geo-edge-g is-active">
+            <path d="${d}" fill="none" stroke="rgba(251, 146, 60, 0.34)" stroke-width="11" stroke-linecap="round" />
+            <path d="${d}" fill="none" stroke="#f97316" stroke-width="4" stroke-linecap="round" />
+            <path d="${d}" fill="none" stroke="#fef08a" stroke-width="2.2" stroke-dasharray="9 7" class="geo-edge-active-flow" stroke-linecap="round" />
+            <rect x="${(mx - pw / 2).toFixed(1)}" y="${(my - 11).toFixed(1)}" width="${pw}" height="22" rx="11" class="geo-pill-bg lit" />
+            <text x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle" class="geo-pill-txt lit">${esc(pillTxt)}</text>
+          </g>
+        `);
+      } else {
+        const pillTxt = lk.label;
+        const pw = Math.max(58, pillTxt.length * 9.5 + 12);
+        dimEdgesSvg.push(`
+          <g class="geo-edge-g${isDim ? " is-dim" : ""}">
+            <path d="${d}" fill="none" stroke="${baseCol}" stroke-width="${lk.type === "ship" ? 2.2 : 1.8}" ${dash} opacity="0.72" />
+            ${!isDim ? `
+              <rect x="${(mx - pw / 2).toFixed(1)}" y="${(my - 9.5).toFixed(1)}" width="${pw}" height="19" rx="9.5" class="geo-pill-bg ${lk.type}" />
+              <text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle" class="geo-pill-txt ${lk.type}">${esc(pillTxt)}</text>
+            ` : ""}
+          </g>
+        `);
+      }
+    }
+
+    // Build SVG Hub Nodes (true MapleStory geography + dynamic spotlight badges!)
+    const nodesSvg = GEO_ZONES.map((z) => {
+      const isStart = hasRoute && z.id === startZone;
+      const isEnd = hasRoute && z.id === endZone && !overseasTags.length;
+      const isVisited = hasRoute && activeZoneSet.has(z.id);
+      const isDim = hasRoute && !isVisited;
+
+      const cls = [
+        "geo-hub",
+        z.core ? "is-core" : "",
+        isDim ? "is-dim" : "",
+        isStart ? "is-start" : isEnd ? "is-end" : isVisited ? "is-active" : "",
+      ].filter(Boolean).join(" ");
+
+      const rx = z.x - z.w / 2;
+      const ry = z.y - z.h / 2;
+      let haloSvg = "";
+      let badgeSvg = "";
+      if (isVisited) {
+        const haloCol = isStart ? "rgba(52, 211, 153, 0.28)" : isEnd ? "rgba(251, 113, 133, 0.3)" : "rgba(56, 189, 248, 0.28)";
+        haloSvg = `<rect x="${rx - 6}" y="${ry - 6}" width="${z.w + 12}" height="${z.h + 12}" rx="17" fill="${haloCol}" />`;
+        const bTxt = (isStart && isEnd) ? "起/终" : isStart ? "起点" : isEnd ? "终点" : `途经${zoneOrderMap.get(z.id)}`;
+        const bFill = isStart ? "#10b981" : isEnd ? "#f43f5e" : "#0ea5e9";
+        const bw = bTxt.length >= 3 ? 38 : 32;
+        badgeSvg = `
+          <rect x="${rx + z.w - bw + 6}" y="${ry - 10}" width="${bw}" height="18" rx="9" fill="${bFill}" stroke="#ffffff" stroke-width="1.4" />
+          <text x="${rx + z.w - bw / 2 + 6}" y="${ry + 2.5}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="800">${bTxt}</text>
+        `;
+      }
+
+      return `
+        <g class="${cls}" data-hub-id="${z.hubId}">
+          ${haloSvg}
+          <rect x="${rx}" y="${ry}" width="${z.w}" height="${z.h}" rx="13" class="geo-hub-card" />
+          <text x="${z.x}" y="${z.y - 3}" text-anchor="middle" class="geo-hub-name">${esc(z.name)}</text>
+          <text x="${z.x}" y="${z.y + 13}" text-anchor="middle" class="geo-hub-sub">${esc(z.sub)}</text>
+          ${badgeSvg}
+        </g>
+      `;
+    }).join("");
+
+    // Subtle nautical grid + compass rose watermark for game-world atmosphere
+    const gridLines = [];
+    for (let gx = 100; gx < 1000; gx += 100) {
+      gridLines.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="540" stroke="rgba(148,163,184,0.07)" stroke-width="1" />`);
+    }
+    for (let gy = 90; gy < 540; gy += 90) {
+      gridLines.push(`<line x1="0" y1="${gy}" x2="1000" y2="${gy}" stroke="rgba(148,163,184,0.07)" stroke-width="1" />`);
+    }
+
+    wrap.innerHTML = `
+      <svg class="transit-svg" id="transitSvg" viewBox="0 0 1000 540" role="img" aria-label="跨大区交通星图">
+        <g pointer-events="none">
+          ${gridLines.join("")}
+          <text x="20" y="24" fill="rgba(148,163,184,0.45)" font-size="11" font-weight="700">NW 西北 · 金银岛 / 彩虹岛</text>
+          <text x="480" y="24" text-anchor="middle" fill="rgba(148,163,184,0.45)" font-size="11" font-weight="700">N 中北 · 神秘岛 / 时间湖</text>
+          <text x="980" y="24" text-anchor="end" fill="rgba(148,163,184,0.45)" font-size="11" font-weight="700">E 正东 · 武陵 / 百草堂</text>
+          <text x="20" y="526" fill="rgba(148,163,184,0.45)" font-size="11" font-weight="700">SW 西南 · 时间神殿 / 神木村</text>
+          <text x="580" y="526" text-anchor="middle" fill="rgba(148,163,184,0.45)" font-size="11" font-weight="700">S 正南 · 尼哈沙漠 (阿里安特 / 玛加提亚)</text>
+        </g>
+        ${dimEdgesSvg.join("")}
+        ${litEdgesSvg.join("")}
+        ${nodesSvg}
+      </svg>
     `;
   }
 
@@ -2918,12 +4204,14 @@
     if (!box || !navGraphData) return;
 
     if (state.routeFromId == null || state.routeToId == null) {
+      activeRouteStops = [];
       box.innerHTML = `
         <div class="route-result-card" style="text-align:center;color:#64748b;padding:22px 14px">
-          <div style="font-size:14px;font-weight:700;color:#1e3a5f;margin-bottom:5px">请选择起点和终点地图（可点上方主城胶囊或下方大区交通图）</div>
-          <div style="font-size:12.5px">示例：从 <b>射手村</b> → <b>被遗忘的龙之巢穴</b>（自动对比「魔法种子 2分钟」与「常规坐船 34分钟」）</div>
+          <div style="font-size:14px;font-weight:700;color:#1e3a5f;margin-bottom:5px">请选择起点和终点地图（可点上方主城胶囊或下方跨大区星图）</div>
+          <div style="font-size:12.5px">示例：从 <b>射手村</b> → <b>被遗忘的龙之巢穴</b>（自动在游戏 W 键大地图画线，并展示每一步进/出传送门点位图）</div>
         </div>
       `;
+      renderGeoTransitMap(null);
       return;
     }
 
@@ -2932,7 +4220,9 @@
     if (!fromNode || !toNode) return;
 
     if (state.routeFromId === state.routeToId) {
+      activeRouteStops = [];
       box.innerHTML = `<div class="route-result-card"><div class="rr-title">🏁 起点和终点相同：<b>${esc(fromNode.mn)}</b>，已在目的地！</div></div>`;
+      renderGeoTransitMap(null);
       return;
     }
 
@@ -2941,14 +4231,56 @@
     const activeRes = state.routeMode === "fast" ? (fastRes || regRes) : (regRes || fastRes);
 
     if (!activeRes) {
+      activeRouteStops = [];
       box.innerHTML = `
         <div class="route-result-card">
           <div style="color:#b91c1c;font-weight:700;margin-bottom:4px">暂未找到从「${esc(fromNode.mn)}」到「${esc(toNode.mn)}」的连通路线</div>
           <div style="font-size:12.5px;color:#64748b">可能是特殊活动地图、单向出岛（如返回彩虹岛）或仅限任务/副本 NPC 传送的独立空间。</div>
         </div>
       `;
+      renderGeoTransitMap(null);
       return;
     }
+
+    // Build enriched stop array (0 .. N, including destination arrival map!)
+    const steps = activeRes.steps;
+    const stops = [];
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i];
+      const prevSt = i > 0 ? steps[i - 1] : null;
+      const inCoord = prevSt && prevSt.edge.tx != null && prevSt.edge.ty != null
+        ? [prevSt.edge.tx, prevSt.edge.ty]
+        : null;
+      const outCoord = st.edge.sx != null && st.edge.sy != null
+        ? [st.edge.sx, st.edge.sy]
+        : null;
+      stops.push({
+        mapId: st.from,
+        fromMapId: prevSt ? prevSt.from : null,
+        toMapId: st.to,
+        edge: st.edge,
+        prevEdge: prevSt ? prevSt.edge : null,
+        inLabel: prevSt ? prevSt.edge.inLabel : "",
+        inCoord,
+        outCoord,
+        isStart: i === 0,
+        isDest: false,
+      });
+    }
+    const lastStep = steps[steps.length - 1];
+    stops.push({
+      mapId: toNode.id,
+      fromMapId: lastStep.from,
+      toMapId: null,
+      edge: null,
+      prevEdge: lastStep.edge,
+      inLabel: lastStep.edge.inLabel || "",
+      inCoord: lastStep.edge.tx != null && lastStep.edge.ty != null ? [lastStep.edge.tx, lastStep.edge.ty] : null,
+      outCoord: null,
+      isStart: false,
+      isDest: true,
+    });
+    activeRouteStops = stops;
 
     const sameRoute = Boolean(
       fastRes && regRes &&
@@ -2967,11 +4299,11 @@
       </div>
     ` : "";
 
-    const transitCount = activeRes.steps.filter((s) => s.edge.kind >= 3).length;
+    const transitCount = steps.filter((s) => s.edge.kind >= 3).length;
+    const wmOverviewHtml = buildWorldMapOverviewHtml(stops);
 
     // Build step list with automatic collapsible folding for consecutive long tower climbs (>= 4 floors)
     const stepsHtml = [];
-    const steps = activeRes.steps;
     let i = 0;
     while (i < steps.length) {
       const tk = steps[i].edge.kind <= 2 ? _towerKey((navNodes.get(steps[i].from) || {}).mn) : "";
@@ -2988,11 +4320,11 @@
             : "玩具塔提示：100层~56层回城→玩具城；55层~1层回城→地球防御本部。";
           const inner = [];
           for (let k = i; k < j; k++) {
-            inner.push(_buildRouteStepHtml(k + 1, steps[k]));
+            inner.push(_buildRouteStopHtml(k, stops[k]));
           }
           stepsHtml.push(`
             <details class="r-tower-group">
-              <summary>🗼 连续沿「${tk}」通行 ${j - i} 层（${esc(firstFrom.mn)} → ${esc(lastTo.mn)}）· 点击展开逐层明细</summary>
+              <summary>🗼 连续沿「${tk}」通行 ${j - i} 层（${esc(firstFrom.mn)} → ${esc(lastTo.mn)}）· 点击展开逐层传送门图</summary>
               <div class="r-step-note" style="margin-top:5px">💡 ${tip}</div>
               <div class="r-tower-inner">${inner.join("")}</div>
             </details>
@@ -3001,26 +4333,11 @@
           continue;
         }
       }
-      stepsHtml.push(_buildRouteStepHtml(i + 1, steps[i]));
+      stepsHtml.push(_buildRouteStopHtml(i, stops[i]));
       i++;
     }
-
-    const destMapBtn = mapById.has(toNode.id)
-      ? `<button type="button" class="mini-map-link" data-jump-map="${toNode.id}">📍 查看终点刷怪点位图</button>`
-      : "";
-
-    stepsHtml.push(`
-      <div class="r-step is-dest">
-        <span class="r-step-idx">终</span>
-        <div class="r-step-body">
-          <div class="r-step-top">
-            <span class="r-map-name">🏁 抵达终点：${esc(toNode.mn)}</span>
-            ${toNode.sn ? `<span class="badge b-reg">${esc(toNode.sn)}</span>` : ""}
-            ${destMapBtn}
-          </div>
-        </div>
-      </div>
-    `);
+    // Append destination arrival card (also shows exact entry position + mini portal map!)
+    stepsHtml.push(_buildRouteStopHtml(stops.length - 1, stops[stops.length - 1]));
 
     box.innerHTML = `
       <div class="route-result-card">
@@ -3033,23 +4350,35 @@
           <div class="rr-metrics">
             <span class="badge b-cat-normal">共 ${steps.length} 步</span>
             <span class="badge b-score">⏱ ${formatDurationCn(activeRes.cost)}</span>
-            ${transitCount > 0 ? `<span class="badge b-boss">🚢 含 ${transitCount} 次交通/快捷换乘</span>` : `<span class="badge b-reg">🚶 纯步行直达</span>`}
+            ${transitCount > 0 ? `<span class="badge b-boss">🚢 含 ${transitCount} 次跨区/快捷换乘</span>` : `<span class="badge b-reg">🚶 纯步行直达</span>`}
+            <button type="button" class="rr-step-toggle-btn${state.routeShowStepMaps ? " on" : ""}" data-toggle-step-maps>
+              🗺️ 每步传送门图：${state.routeShowStepMaps ? "开" : "关"}
+            </button>
           </div>
         </div>
         ${compareHtml}
+        ${wmOverviewHtml}
         <div class="route-steps">${stepsHtml.join("")}</div>
       </div>
     `;
+
+    // Render W-Key WorldMap canvas + mount inline step mini-maps + spotlight geo transit map!
+    if (activeWmTabs.length) {
+      drawActiveWorldMapCanvas();
+      bindWorldMapCanvasClick();
+    }
+    mountMiniPortalObservers();
+    renderGeoTransitMap(activeRes);
   }
 
   async function renderRouteView() {
     const box = $("#routeResultBox");
-    if (!navGraphData) {
-      if (box) {
-        box.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载全服 1,600+ 地图传送门与跨大区交通网...</div></div>`;
+    if (!navGraphData || !wmIndexData) {
+      if (box && !navGraphData) {
+        box.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载全服地图传送门网与 W 键世界大地图...</div></div>`;
       }
       try {
-        await ensureNavGraph();
+        await Promise.all([ensureNavGraph(), ensureWorldMapIndex()]);
       } catch (err) {
         if (box) box.innerHTML = `<div class="empty">导航数据加载失败：${esc(err.message)}</div>`;
         return;
@@ -3165,6 +4494,34 @@
       }
       if (e.target.classList.contains("modal-mask")) {
         closeAllModals(true);
+        return;
+      }
+
+      // Open Route Portal Navigation Modal (inline step map, step button, or modal Prev/Next)
+      const rStepBtn = e.target.closest("[data-route-step]");
+      if (rStepBtn && !rStepBtn.disabled) {
+        e.stopPropagation();
+        const idx = Number(rStepBtn.dataset.routeStep);
+        if (idx >= 0 && idx < activeRouteStops.length) {
+          openRouteMapModal(idx);
+        }
+        return;
+      }
+
+      // Switch W-Key WorldMap overview tab
+      const wmTabBtn = e.target.closest("[data-wm-tab]");
+      if (wmTabBtn) {
+        activeWmTabIdx = Number(wmTabBtn.dataset.wmTab);
+        $$(".wm-tab-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.wmTab) === activeWmTabIdx));
+        drawActiveWorldMapCanvas();
+        return;
+      }
+
+      // Toggle inline step portal maps ON/OFF
+      const toggleStepMapsBtn = e.target.closest("[data-toggle-step-maps]");
+      if (toggleStepMapsBtn) {
+        state.routeShowStepMaps = !state.routeShowStepMaps;
+        renderRouteResult();
         return;
       }
 
@@ -3546,6 +4903,9 @@
       if (activeMapViewer) {
         activeMapViewer._resize();
         activeMapViewer.draw();
+      }
+      if (state.tab === "route" && activeWmTabs.length) {
+        drawActiveWorldMapCanvas();
       }
     });
   }

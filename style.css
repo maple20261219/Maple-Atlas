@@ -2575,7 +2575,282 @@ button, input, select {
   background: #e0f2fe;
 }
 
-/* Interactive Cross-Region SVG Transit Map */
+/* ==================== ROUTE PLANNER: W-KEY WORLDMAP OVERVIEW, STEP PORTAL MAPS & GEO TRANSIT ==================== */
+.wm-overview-card {
+  margin-bottom: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #0f172a 0%, #16223a 100%);
+  color: #f8fafc;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.wm-ov-head {
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.6);
+}
+
+.wm-ov-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wm-ov-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wm-tab-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.78);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.wm-tab-btn:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+
+.wm-tab-btn.active {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(14, 165, 233, 0.35);
+}
+
+.wm-canvas-stage {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  aspect-ratio: 640 / 470;
+  background: #0b1222;
+}
+
+.wm-canvas-stage canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: pointer;
+}
+
+.wm-ov-foot {
+  padding: 7px 14px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.wm-ov-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Route Step Inline Entry/Exit Portal Cards */
+.rr-step-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.rr-step-toggle-btn.on {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.r-io-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.r-io-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.r-io-tag.is-in {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.r-io-tag.is-out {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+}
+
+.r-io-tag.is-start {
+  background: #eff6ff;
+  border: 1px solid #93c5fd;
+  color: #1e40af;
+}
+
+.r-io-tag.is-arrive {
+  background: #fff1f2;
+  border: 1px solid #fda4af;
+  color: #be123c;
+}
+
+.r-mini-map-wrap {
+  position: relative;
+  margin-top: 7px;
+  width: 100%;
+  height: 196px;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1px solid #1e293b;
+  background: #0f172a;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+@media (min-width: 720px) {
+  .r-mini-map-wrap {
+    height: 215px;
+  }
+}
+
+.r-mini-map-wrap:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.22);
+}
+
+.r-mini-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.r-mini-overlay-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+.r-mini-legend-chip {
+  position: absolute;
+  left: 8px;
+  top: 7px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.r-step.is-flash {
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.45);
+  transition: box-shadow 0.3s;
+}
+
+/* Route Portal Modal Step Bar */
+.route-modal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0f9ff, #ecfdf5);
+  border: 1px solid #bae6fd;
+}
+
+.route-modal-io {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.route-modal-btns {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rmodal-step-btn {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid #0284c7;
+  background: #ffffff;
+  color: #0369a1;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rmodal-step-btn:hover:not(:disabled) {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.rmodal-step-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  border-color: #cbd5e1;
+  color: #94a3b8;
+}
+
+/* Redesigned Dark Nautical Game-Geography Cross-Region Transit Map */
 .transit-map-card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -2585,6 +2860,11 @@ button, input, select {
 }
 
 .tm-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
   margin-bottom: 10px;
 }
 
@@ -2601,101 +2881,202 @@ button, input, select {
   color: var(--muted);
 }
 
+.tm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.tml-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tml-line {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.tml-line.ship  { background: #38bdf8; }
+.tml-line.fast  { background: #34d399; }
+.tml-line.short { background: repeating-linear-gradient(90deg, #fbbf24 0 5px, transparent 5px 8px); }
+.tml-line.walk  { background: #94a3b8; }
+
+.geo-active-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #0f172a, #1e293b);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.geo-strip-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  color: #e0f2fe;
+}
+
+.geo-strip-zone.is-start {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #34d399;
+  color: #d1fae5;
+}
+
+.geo-strip-zone.is-end {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+.geo-strip-edge {
+  font-size: 11.5px;
+  color: #fde68a;
+  font-weight: 700;
+}
+
 .tm-svg-wrap {
   width: 100%;
   overflow-x: auto;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #f8fafc, #f1f5f9);
-  border: 1px solid var(--line);
-  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid #1e293b;
+  padding: 0;
+}
+
+.geo-dark-wrap {
+  background: radial-gradient(ellipse at 48% 36%, #172a4f 0%, #0d182d 62%, #091120 100%);
+  box-shadow: inset 0 0 40px rgba(2, 6, 23, 0.65);
 }
 
 .transit-svg {
   width: 100%;
-  min-width: 720px;
+  min-width: 740px;
   height: auto;
   display: block;
 }
 
-.svg-hub {
+.geo-edge-g {
+  transition: opacity 0.22s;
+}
+
+.geo-edge-g.is-dim {
+  opacity: 0.14;
+}
+
+.geo-edge-g.is-active {
+  opacity: 1;
+}
+
+.geo-edge-active-flow {
+  animation: geoDashFlow 1.6s linear infinite;
+}
+
+@keyframes geoDashFlow {
+  from { stroke-dashoffset: 28; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.geo-hub {
   cursor: pointer;
-  transition: opacity 0.14s;
+  transition: opacity 0.22s, filter 0.22s;
 }
 
-.svg-hub:hover .hub-box {
-  stroke: #0284c7;
-  stroke-width: 2.5;
-  fill: #f0f9ff;
+.geo-hub.is-dim {
+  opacity: 0.24;
+  filter: saturate(0.35);
 }
 
-.hub-box {
-  fill: #ffffff;
-  stroke: #94a3b8;
-  stroke-width: 1.6;
-}
-
-.hub-box.primary {
-  fill: #eff6ff;
-  stroke: #2563eb;
-  stroke-width: 2;
-}
-
-.hub-box.center {
-  fill: #fffbeb;
-  stroke: #d97706;
+.geo-hub:hover .geo-hub-card {
+  stroke: #38bdf8;
   stroke-width: 2.2;
 }
 
-.hub-box.muted {
-  fill: #f8fafc;
-  stroke: #cbd5e1;
+.geo-hub-card {
+  fill: rgba(15, 23, 42, 0.88);
+  stroke: rgba(148, 163, 184, 0.42);
+  stroke-width: 1.4;
 }
 
-.hub-name {
-  font-size: 14px;
+.geo-hub.is-core .geo-hub-card {
+  fill: rgba(23, 37, 84, 0.92);
+  stroke: rgba(96, 165, 250, 0.65);
+  stroke-width: 1.8;
+}
+
+.geo-hub.is-active .geo-hub-card {
+  fill: rgba(14, 42, 74, 0.96);
+  stroke: #38bdf8;
+  stroke-width: 2.4;
+}
+
+.geo-hub.is-start .geo-hub-card {
+  fill: rgba(6, 78, 59, 0.95);
+  stroke: #34d399;
+  stroke-width: 2.8;
+}
+
+.geo-hub.is-end .geo-hub-card {
+  fill: rgba(136, 19, 55, 0.94);
+  stroke: #fb7185;
+  stroke-width: 2.8;
+}
+
+.geo-hub-name {
+  font-size: 13.5px;
   font-weight: 800;
-  fill: #0f172a;
+  fill: #f8fafc;
 }
 
-.hub-sub {
-  font-size: 10.5px;
+.geo-hub-sub {
+  font-size: 10px;
   font-weight: 600;
-  fill: #64748b;
+  fill: #94a3b8;
 }
 
-.hub-warn {
-  font-size: 9.5px;
-  font-weight: 700;
-  fill: #dc2626;
+.geo-hub.is-active .geo-hub-sub,
+.geo-hub.is-start .geo-hub-sub,
+.geo-hub.is-end .geo-hub-sub {
+  fill: #e2e8f0;
 }
 
-.svg-lbg {
-  fill: rgba(255, 255, 255, 0.94);
+.geo-pill-bg {
+  fill: rgba(15, 23, 42, 0.9);
   stroke-width: 1;
 }
-.svg-lbg.ship  { stroke: #93c5fd; }
-.svg-lbg.fast  { stroke: #6ee7b7; }
-.svg-lbg.short { stroke: #fcd34d; }
-.svg-lbg.walk  { stroke: #cbd5e1; }
 
-.svg-elbl {
-  font-size: 11px;
+.geo-pill-bg.ship  { stroke: rgba(56, 189, 248, 0.55); }
+.geo-pill-bg.fast  { stroke: rgba(52, 211, 153, 0.55); }
+.geo-pill-bg.short { stroke: rgba(251, 191, 36, 0.6); }
+.geo-pill-bg.walk  { stroke: rgba(148, 163, 184, 0.45); }
+.geo-pill-bg.lit   { fill: rgba(251, 146, 60, 0.96); stroke: #fef08a; stroke-width: 1.5; }
+
+.geo-pill-txt {
+  font-size: 10.5px;
   font-weight: 800;
 }
-.svg-elbl.ship  { fill: #1d4ed8; }
-.svg-elbl.fast  { fill: #0f766e; }
-.svg-elbl.short { fill: #b45309; }
-.svg-elbl.walk  { fill: #475569; }
 
-.svg-esub {
-  font-size: 9.5px;
-  font-weight: 600;
-  fill: #64748b;
-}
-.svg-esub.warn {
-  fill: #dc2626;
-  font-weight: 700;
-}
+.geo-pill-txt.ship  { fill: #7dd3fc; }
+.geo-pill-txt.fast  { fill: #6ee7b7; }
+.geo-pill-txt.short { fill: #fde68a; }
+.geo-pill-txt.walk  { fill: #cbd5e1; }
+.geo-pill-txt.lit   { fill: #0f172a; font-size: 11px; }
 
 .tm-tips-grid {
   display: grid;
