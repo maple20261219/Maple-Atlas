@@ -3277,8 +3277,8 @@
   }
 
   // ==================== TAB 5: ROUTE PLANNER, W-WORLDMAP OVERVIEW & GEO TRANSIT ====================
-  const BUILD_VER_QS = (window.__BUILD_VER__ && !String(window.__BUILD_VER__).includes("__BUILD"))
-    ? `?v=${encodeURIComponent(window.__BUILD_VER__)}`
+  const BUILD_VER_QS = (window.__ATLAS_VER__ && !String(window.__ATLAS_VER__).includes("__BUILD"))
+    ? `?v=${encodeURIComponent(window.__ATLAS_VER__)}`
     : "";
 
   async function ensureWorldMapIndex() {
