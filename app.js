@@ -123,16 +123,27 @@
 
   function getBossNavDestForMob(m) {
     if (!m || !DATA) return null;
-    for (const grp of DATA.boss_presets || []) {
-      const dest = BOSS_GROUP_DEST_MAP[grp.key];
-      if (!dest) continue;
-      if ((grp.mobs || []).some((it) => it.id === m.id)) return dest;
-    }
     const nm = m.n || "";
+    // Specific individual BOSS room targets first (more precise than group-level hub)
+    if (nm.includes("贝尔加莫特")) return { mapId: 802000211, label: "防御塔 贝尔加莫特" };
+    if (nm.includes("都纳斯组件")) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
+    if (nm.includes("都纳斯")) return { mapId: 802000410, label: "高科区域 都纳斯" };
+    if (nm.includes("尼贝隆")) return { mapId: 802000611, label: "天空大战舰 尼贝隆" };
+    if (nm.includes("努克斯")) return { mapId: 802000111, label: "卡姆那 努克斯" };
+    if (nm.includes("布雷兹首脑")) return { mapId: 802000803, label: "商贸中心 布雷兹首脑" };
+    if (nm.includes("皇家护卫") || nm.includes("欧碧拉")) return { mapId: 802000801, label: "商贸中心 走廊" };
+    if (nm.includes("维克特")) return { mapId: 401051200, label: "维克特的工坊" };
+    if (nm.includes("特雷格罗")) return { mapId: 401052200, label: "特雷格罗的实验室" };
+    if (nm.includes("贝德罗斯")) return { mapId: 401053100, label: "贝德罗斯的办公室" };
+    if (nm.includes("第一座塔的阿尼")) return { mapId: 211060201, label: "第一座塔楼" };
+    if (nm.includes("第二座塔的阿尼")) return { mapId: 211060401, label: "第二座塔楼" };
+    if (nm.includes("第三座塔的阿尼")) return { mapId: 211060601, label: "第三座塔楼" };
     if (nm.includes("帕普拉图斯")) return { mapId: 220080001, label: "时间塔的本源(闹钟)" };
     if (nm.includes("皮亚奴斯")) return { mapId: 230040420, label: "皮亚奴斯洞穴" };
     if (nm.includes("武林妖僧")) return { mapId: 702060000, label: "少林秘室" };
+    if (nm.includes("大头头")) return { mapId: 701010323, label: "危险的山丘(大头头)" };
     if (nm.includes("拉瓦那")) return { mapId: 252030100, label: "拉瓦那黄金祭坛" };
+    if (nm.includes("巨魔蝙蝠怪")) return { mapId: 105100100, label: "寺院地下(蝙蝠魔)" };
     if (nm.includes("暴力熊") || nm.includes("心疤狮王")) return { mapId: 551030200, label: "阴森世界(熊狮)" };
     if (nm.includes("幽灵船长")) return { mapId: 541010100, label: "轮机舱(船长)" };
     if (nm.includes("克雷塞尔")) return { mapId: 541020800, label: "千年树精王遗迹Ⅱ" };
@@ -142,9 +153,11 @@
     if (nm.includes("查乌")) return { mapId: 300010420, label: "岩山洞穴深处" };
     if (nm.includes("天鹰")) return { mapId: 240020101, label: "格瑞芬多森林" };
     if (nm.includes("火焰龙") || nm.includes("喷火龙")) return { mapId: 240020401, label: "喷火龙栖息地" };
-    if (nm.includes("维克特")) return { mapId: 401051200, label: "维克特的工坊" };
-    if (nm.includes("特雷格罗")) return { mapId: 401052200, label: "特雷格罗的实验室" };
-    if (nm.includes("贝德罗斯")) return { mapId: 401053100, label: "贝德罗斯的办公室" };
+    for (const grp of DATA.boss_presets || []) {
+      const dest = BOSS_GROUP_DEST_MAP[grp.key];
+      if (!dest) continue;
+      if ((grp.mobs || []).some((it) => it.id === m.id)) return dest;
+    }
     return null;
   }
 
