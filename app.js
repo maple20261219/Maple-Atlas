@@ -90,10 +90,48 @@
   let wmIndexData = null;
   let wmIndexPromise = null;
   let activeRouteStops = [];
-  let activeWmTabs = [];
-  let activeWmTabIdx = 0;
-  let activeWmHotspots = [];
+  let activeWmIdx = 0;
+  let wmRoutePointsByIdx = new Map();
+  let wmRouteOrder = [];
+  let wmRenderedSpots = [];
+  let wmRenderedLinks = [];
+  let wmHoveredSpot = null;
+  let wmHoveredLink = null;
+  let wmCanvasBound = false;
+  let wmRegionSelectReady = false;
   let miniCanvasObserver = null;
+
+  // Common player nicknames/abbreviations so searches like "狮子王城" / "冰封雪域" / "废都" always match
+  function expandMapAliases(sn, mn, regLabel) {
+    const src = `${sn || ""} ${mn || ""} ${regLabel || ""}`;
+    const extra = [];
+    if (src.includes("狮子王之城") || src.includes("玫瑰花园") || src.includes("班·雷昂")) {
+      extra.push("狮子王城 狮城 班雷昂 lhc");
+    }
+    if (src.includes("冰峰雪域")) extra.push("冰封雪域 雪域");
+    if (src.includes("废弃都市")) extra.push("废都");
+    if (src.includes("林中之城")) extra.push("林中 蚂蚁洞");
+    if (src.includes("时间神殿")) extra.push("品克缤 pb");
+    if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林")) extra.push("黑龙 暗黑龙王 神木");
+    if (src.includes("神木村") || src.includes("米纳尔森林")) extra.push("神木");
+    if (src.includes("玩具城") || src.includes("时间塔")) extra.push("玩具 闹钟");
+    if (src.includes("地球防御本部")) extra.push("防御本部 司令室 本部");
+    if (src.includes("赫里希安") || src.includes("暴君城堡") || src.includes("万神殿")) extra.push("麦格纳斯 老麦");
+    if (src.includes("武陵")) extra.push("桃园");
+    if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红")) extra.push("nlc 绯红");
+    if (src.includes("遗忘之谷") || src.includes("浅谷") || src.includes("深谷")) extra.push("浅谷 深谷 特色");
+    return extra.length ? ` ${extra.join(" ")}` : "";
+  }
+
+  function matchesSearchQuery(haystack, rawQuery) {
+    const q = (rawQuery || "").trim().toLowerCase();
+    if (!q) return true;
+    const tokens = q.split(/\s+/);
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i] && !haystack.includes(tokens[i])) return false;
+    }
+    return true;
+  }
 
   const state = {
     tab: "maps",
@@ -187,9 +225,26 @@
     return parts.length === 2 ? [parts[0], parts[1]] : null;
   }
 
+  function _rawPaths() {
+    return (DATA && DATA.raw_paths) || null;
+  }
+
+  function getMinimapUrlById(mapId, mmIdx) {
+    const rp = _rawPaths();
+    if (rp && rp.minimaps) return `${rp.minimaps}/${mapId}.png`;
+    return getAtlasUrlByIdx(mmIdx);
+  }
+
   function renderSpriteHtml(mob, boxClass = "sm") {
     const boxSize = boxClass === "lg" ? 80 : boxClass === "md" ? 56 : boxClass === "xs" ? 20 : 32;
-    if (!mob || !mob.sp || !DATA || !DATA.mob_atlases) {
+    if (!mob || !DATA) {
+      return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
+    }
+    const rp = _rawPaths();
+    if (rp && rp.mobs) {
+      return `<span class="spr-box ${boxClass}"><img class="spr-raw-img" src="${esc(rp.mobs)}/${mob.id}.png" alt="${esc(mob.n)}" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'spr-fallback',textContent:'👾'}))" /></span>`;
+    }
+    if (!mob.sp || !DATA.mob_atlases) {
       return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
     }
     const [aIdx, sx, sy, sw, sh] = mob.sp;
@@ -272,7 +327,12 @@
   }
 
   function getMinimapAtlasUrl(mp) {
-    if (!mp || !DATA || !DATA.mm_atlases) return null;
+    if (!mp || !DATA) return null;
+    const rp = _rawPaths();
+    if (rp && rp.minimaps && mp.mm != null) {
+      return `${rp.minimaps}/${mp.id}.png`;
+    }
+    if (!DATA.mm_atlases) return null;
     const mmIdx = Array.isArray(mp.mm) ? mp.mm[0] : (typeof mp.mm === "number" ? mp.mm : null);
     if (mmIdx == null) return null;
     const entry = DATA.mm_atlases[mmIdx];
@@ -286,10 +346,17 @@
     prefetchedMaps.add(mp.id);
     // 1. Prefetch compact map detail chunk (~10KB gz)
     loadMapDetail(mp).catch(() => prefetchedMaps.delete(mp.id));
-    // 2. Prefetch minimap WebP atlas (~28KB) in parallel
+    // 2. Prefetch minimap (raw PNG or WebP atlas) in parallel
     const mmUrl = getMinimapAtlasUrl(mp);
     if (mmUrl) loadImageCached(mmUrl);
-    // 3. Prefetch monster sprite atlases needed by this map
+    // 3. Prefetch monster sprites needed by this map
+    const rp = _rawPaths();
+    if (rp && rp.mobs) {
+      for (const [mid] of mp.mobs || []) {
+        loadImageCached(`${rp.mobs}/${mid}.png`);
+      }
+      return;
+    }
     const mobAtlases = new Set();
     for (const [mid] of mp.mobs || []) {
       const mb = mobById.get(mid);
@@ -483,7 +550,7 @@
       mp._hasUndead = hasUndead;
       mp._avgExp = totalCnt > 0 ? Math.round(weightedExp / totalCnt) : 0;
       mp._totalExp = Math.round(weightedExp * (mp.mr || 1));
-      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel}`.toLowerCase();
+      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel}${expandMapAliases(mp.sn, mp.mn, mp._regLabel)}`.toLowerCase();
       mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""}`).join(" ").toLowerCase();
       mp._search = `${mp._mapSearch} ${mp._mobSearch}`;
       mapById.set(mp.id, mp);
@@ -645,7 +712,7 @@
       // User is on Mobs tab (mob-only search) — check if query matches Maps or BOSSes
       let mapHitCount = 0;
       for (const mp of DATA.maps) {
-        if (mp._mapSearch.includes(q)) mapHitCount++;
+        if (matchesSearchQuery(mp._mapSearch, q)) mapHitCount++;
       }
       let bossHitCount = 0;
       for (const grp of DATA.boss_presets || []) {
@@ -671,7 +738,7 @@
       let mobCount = 0;
       let mapCount = 0;
       for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
-      for (const mp of DATA.maps) if (mp._mapSearch.includes(q)) mapCount++;
+      for (const mp of DATA.maps) if (matchesSearchQuery(mp._mapSearch, q)) mapCount++;
       if (mobCount > 0 || mapCount > 0) {
         parts.push(`<span class="ch-label">💡 未在 BOSS 列表中找到“${esc(qRaw)}”，试试其他专区：</span>`);
         if (mobCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-mobs" data-carry-tab="mobs">👾 去「怪物图鉴」(${mobCount}) →</button>`);
@@ -681,7 +748,7 @@
       let mobCount = 0;
       let mapCount = 0;
       for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
-      for (const mp of DATA.maps) if (mp._mapSearch.includes(q)) mapCount++;
+      for (const mp of DATA.maps) if (matchesSearchQuery(mp._mapSearch, q)) mapCount++;
       if (mobCount > 0 || mapCount > 0) {
         parts.push(`<span class="ch-label">💡 未找到包含“${esc(qRaw)}”的任务，可能在其他专区：</span>`);
         if (mapCount > 0) parts.push(`<button type="button" class="ch-jump-btn to-maps" data-carry-tab="maps">🗺️ 去「刷怪地图」(${mapCount}) →</button>`);
@@ -726,7 +793,7 @@
           }
         }
 
-        if (q && !mp._mapSearch.includes(q)) continue;
+        if (q && !matchesSearchQuery(mp._mapSearch, q)) continue;
         list.push(mp);
       }
       return list;
@@ -1869,8 +1936,10 @@
     if (detail && detail.mm) {
       const mm = detail.mm;
       const sf = 1 << (mm.mag || 4);
+      const iw = mm.iw || mm.cw || 0;
+      const ih = mm.ih || mm.ch || 0;
       addPt(-mm.cx, -mm.cy);
-      addPt(-mm.cx + mm.iw * sf, -mm.cy + mm.ih * sf);
+      addPt(-mm.cx + iw * sf, -mm.cy + ih * sf);
     }
     if (!Number.isFinite(minX)) { minX = -500; maxX = 500; minY = -300; maxY = 300; }
     if (maxX - minX < 120) { minX -= 100; maxX += 100; }
@@ -1894,15 +1963,21 @@
       ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(cssW, gy); ctx.stroke();
     }
 
-    // 1. MiniMap background
+    // 1. MiniMap background (supports both original standalone PNG and sprite-sheet atlas)
     if (detail && detail.mm && mmAtlasImg) {
       const mm = detail.mm;
       const sf = 1 << (mm.mag || 4);
       const [x0, y0] = w2s(-mm.cx, -mm.cy);
+      const iw = mm.iw || mm.cw || mmAtlasImg.naturalWidth;
+      const ih = mm.ih || mm.ch || mmAtlasImg.naturalHeight;
       ctx.save();
       ctx.globalAlpha = 0.62;
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(mmAtlasImg, mm.x, mm.y, mm.iw, mm.ih, x0, y0, mm.iw * sf * scale, mm.ih * sf * scale);
+      if (mm.a != null && mm.x != null) {
+        ctx.drawImage(mmAtlasImg, mm.x, mm.y, iw, ih, x0, y0, iw * sf * scale, ih * sf * scale);
+      } else {
+        ctx.drawImage(mmAtlasImg, x0, y0, iw * sf * scale, ih * sf * scale);
+      }
       ctx.restore();
     }
 
@@ -1965,45 +2040,77 @@
       this.selected = null;
       this.mmAtlasImg = null;
       this.mobAtlasImgs = new Map();
+      this.rawMobImgs = new Map();
 
       this.bounds = this._computeBounds();
       this._resize();
       this.fitView();
       this._bindEvents();
 
-      if (detail.mm && DATA.mm_atlases && DATA.mm_atlases[detail.mm.a]) {
-        const atlasEntry = DATA.mm_atlases[detail.mm.a];
-        const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
-        loadImageCached(url).then((img) => {
-          this.mmAtlasImg = img;
-          this.draw();
-        });
+      const rp = _rawPaths();
+      if (detail.mm) {
+        let mmUrl = null;
+        if (rp && rp.minimaps && mapObj && mapObj.id != null) {
+          mmUrl = `${rp.minimaps}/${mapObj.id}.png`;
+        } else if (DATA.mm_atlases && detail.mm.a != null && DATA.mm_atlases[detail.mm.a]) {
+          const atlasEntry = DATA.mm_atlases[detail.mm.a];
+          mmUrl = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+        }
+        if (mmUrl) {
+          loadImageCached(mmUrl).then((img) => {
+            this.mmAtlasImg = img;
+            this.draw();
+          });
+        }
       }
 
-      // Skip loading any monster sprite atlases in pure Route Portal mode!
+      // Skip loading any monster sprites in pure Route Portal mode!
       if (!this.portalOnly) {
-        const neededAtlases = new Set();
-        for (const [mid] of (mapObj && mapObj.mobs) || []) {
-          const mb = mobById.get(mid);
-          if (mb && mb.sp) neededAtlases.add(mb.sp[0]);
-        }
-        for (const aIdx of neededAtlases) {
-          const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
-          if (!atlasEntry) continue;
-          const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
-          loadImageCached(url).then((img) => {
-            if (img) {
-              this.mobAtlasImgs.set(aIdx, img);
-              this.draw();
-            }
-          });
+        if (rp && rp.mobs) {
+          const mobIds = new Set();
+          for (const [mid] of (mapObj && mapObj.mobs) || []) mobIds.add(mid);
+          for (const mid of mobIds) {
+            loadImageCached(`${rp.mobs}/${mid}.png`).then((img) => {
+              if (img) {
+                this.rawMobImgs.set(mid, img);
+                this.draw();
+              }
+            });
+          }
+        } else {
+          const neededAtlases = new Set();
+          for (const [mid] of (mapObj && mapObj.mobs) || []) {
+            const mb = mobById.get(mid);
+            if (mb && mb.sp) neededAtlases.add(mb.sp[0]);
+          }
+          for (const aIdx of neededAtlases) {
+            const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
+            if (!atlasEntry) continue;
+            const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+            loadImageCached(url).then((img) => {
+              if (img) {
+                this.mobAtlasImgs.set(aIdx, img);
+                this.draw();
+              }
+            });
+          }
         }
       }
     }
 
     _getSpriteDrawSize(mb, isFocus = false) {
-      if (!mb || !mb.sp) return null;
-      const [, , , sw, sh] = mb.sp;
+      if (!mb) return null;
+      let sw = 0, sh = 0;
+      const rawImg = this.rawMobImgs.get(mb.id);
+      if (rawImg && rawImg.naturalWidth > 0) {
+        sw = rawImg.naturalWidth;
+        sh = rawImg.naturalHeight;
+      } else if (mb.sp) {
+        sw = mb.sp[3];
+        sh = mb.sp[4];
+      } else {
+        return null;
+      }
       const dense = (this.detail.sp || []).length >= 70;
       const minBox = dense ? 20 : 25;
       const maxBox = mb.b ? 62 : 48;
@@ -2043,8 +2150,10 @@
       if (this.detail.mm) {
         const mm = this.detail.mm;
         const sf = 1 << (mm.mag || 4);
+        const iw = mm.iw || mm.cw || 0;
+        const ih = mm.ih || mm.ch || 0;
         addPt(-mm.cx, -mm.cy);
-        addPt(-mm.cx + mm.iw * sf, -mm.cy + mm.ih * sf);
+        addPt(-mm.cx + iw * sf, -mm.cy + ih * sf);
       }
       if (!Number.isFinite(minX)) return { minX: -500, maxX: 500, minY: -300, maxY: 300 };
       if (maxX - minX < 100) { minX -= 100; maxX += 100; }
@@ -2318,17 +2427,23 @@
         ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(this.cssW, gy); ctx.stroke();
       }
 
-      // 1. Original MiniMap background overlay
+      // 1. Original MiniMap background overlay (supports both standalone PNG and sprite-sheet atlas)
       if (this.layers.minimap && this.detail.mm && this.mmAtlasImg) {
         const mm = this.detail.mm;
         const sf = 1 << (mm.mag || 4);
         const [x0, y0] = this.w2s(-mm.cx, -mm.cy);
-        const w = mm.iw * sf * this.scale;
-        const h = mm.ih * sf * this.scale;
+        const iw = mm.iw || mm.cw || this.mmAtlasImg.naturalWidth;
+        const ih = mm.ih || mm.ch || this.mmAtlasImg.naturalHeight;
+        const w = iw * sf * this.scale;
+        const h = ih * sf * this.scale;
         ctx.save();
         ctx.globalAlpha = this.portalOnly ? 0.68 : 0.72;
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(this.mmAtlasImg, mm.x, mm.y, mm.iw, mm.ih, x0, y0, w, h);
+        if (mm.a != null && mm.x != null) {
+          ctx.drawImage(this.mmAtlasImg, mm.x, mm.y, iw, ih, x0, y0, w, h);
+        } else {
+          ctx.drawImage(this.mmAtlasImg, x0, y0, w, h);
+        }
         ctx.restore();
       }
 
@@ -2386,13 +2501,14 @@
           const mb = mobById.get(mid);
           const col = this.mobColorMap.get(mid) || "#ef4444";
           const isBoss = mb && mb.b;
+          const rawImg = this.rawMobImgs.get(mid);
           const spInfo = mb && mb.sp;
           const atlasImg = spInfo ? this.mobAtlasImgs.get(spInfo[0]) : null;
-          const useSprite = this.layers.sprites && Boolean(spInfo && atlasImg);
+          const useRaw = this.layers.sprites && Boolean(rawImg && rawImg.naturalWidth > 0);
+          const useSprite = useRaw || (this.layers.sprites && Boolean(spInfo && atlasImg));
 
           ctx.save();
           if (useSprite) {
-            const [, sx, sy, sw, sh] = spInfo;
             const [dw, dh] = this._getSpriteDrawSize(mb, isFocus);
             const drawX = Math.round(px - dw / 2);
             const drawY = Math.round(py - dh - 2);
@@ -2444,8 +2560,14 @@
             ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
             ctx.shadowBlur = isFocus ? 8 : 4;
             ctx.shadowOffsetY = 1;
-            ctx.imageSmoothingEnabled = dw < sw * 0.75;
-            ctx.drawImage(atlasImg, sx, sy, sw, sh, drawX, drawY, dw, dh);
+            if (useRaw) {
+              ctx.imageSmoothingEnabled = dw < rawImg.naturalWidth * 0.75;
+              ctx.drawImage(rawImg, drawX, drawY, dw, dh);
+            } else {
+              const [, sx, sy, sw, sh] = spInfo;
+              ctx.imageSmoothingEnabled = dw < sw * 0.75;
+              ctx.drawImage(atlasImg, sx, sy, sw, sh, drawX, drawY, dw, dh);
+            }
           } else {
             if (isFocus) {
               ctx.strokeStyle = "#fde047";
@@ -2529,8 +2651,8 @@
       `<span>${esc(nd.regCn)}${nd.sn && nd.sn !== nd.mn ? " · " + esc(nd.sn) : ""}</span>`,
     ].join("");
 
-    // Parallel load chunk + minimap atlas only (NO mob sprites!)
-    const mmUrl = getAtlasUrlByIdx(nd.mmIdx);
+    // Parallel load chunk + minimap only (NO mob sprites!)
+    const mmUrl = getMinimapUrlById(nd.id, nd.mmIdx);
     if (mmUrl) loadImageCached(mmUrl);
     const detailPromise = loadMapDetailByChunk(nd.id, nd.ck);
 
@@ -3327,7 +3449,7 @@
               isHub: Boolean(flags & 4),
               ck: ck != null ? ck : -1,
               mmIdx: mmIdx != null ? mmIdx : -1,
-              _search: `${mn} ${sn} ${regCn}`.toLowerCase(),
+              _search: `${mn} ${sn} ${regCn}${expandMapAliases(sn, mn, regCn)}`.toLowerCase(),
             };
             navNodes.set(id, obj);
             navAdj.set(id, []);
@@ -3463,8 +3585,9 @@
       ti.value = n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
     }
     $$("#routeModeGroup .rm-btn").forEach((b) => b.classList.toggle("active", b.dataset.rmode === state.routeMode));
-    $$(".rt-btn").forEach((b) => b.classList.toggle("active", b.dataset.rtarget === state.routePickTarget));
+    $$(".rt-btn, .wm-mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.rtarget === state.routePickTarget));
     renderQuickHubChips();
+    updateWmIdleHoverTip();
   }
 
   // Clean Map & Town-only route dropdown (zero monster clutter)
@@ -3491,7 +3614,7 @@
     } else {
       const mapMatches = [];
       for (const nd of navSearchList) {
-        if (nd._search.includes(q)) mapMatches.push(nd);
+        if (matchesSearchQuery(nd._search, q)) mapMatches.push(nd);
       }
       mapMatches.sort((a, b) => {
         const ae = a.mn.toLowerCase() === q ? 1 : 0;
@@ -3503,7 +3626,7 @@
         return (b.isHub ? 1 : 0) - (a.isHub ? 1 : 0) || (b.isTown ? 1 : 0) - (a.isTown ? 1 : 0);
       });
 
-      for (const nd of mapMatches.slice(0, 14)) {
+      for (const nd of mapMatches.slice(0, 36)) {
         const ico = nd.isTown ? "🏙️" : "🗺️";
         rows.push(`
           <button type="button" class="route-opt" data-rpick="${which}" data-rmap="${nd.id}">
@@ -3533,26 +3656,108 @@
     if (td) td.hidden = true;
   }
 
-  // ==================== IN-GAME 'W' WORLDMAP ROUTE LINE OVERVIEW ====================
-  function buildWorldMapTabs(stops) {
-    if (!wmIndexData || !wmIndexData.maps || !stops.length) return [];
-    const mapsMeta = wmIndexData.maps;
+  // ==================== INTERACTIVE 'W' WORLDMAP POINT-PICKER & ROUTE LINE OVERVIEW ====================
+  const WM_POPULAR_KEYS = [
+    ["WorldMap", "🌍 全服总图"],
+    ["WorldMap010", "金银岛"],
+    ["WorldMap012", "林中迷宫"],
+    ["WorldMap020", "天空/雪域"],
+    ["WorldMap022", "狮子王之城"],
+    ["WorldMap030", "玩具城"],
+    ["WorldMap050", "神木村"],
+    ["WorldMap080", "时间神殿"],
+    ["WorldMap100", "赫里希安"],
+    ["WorldMap101", "暴君城堡"],
+    ["WorldMap141", "新叶城"],
+    ["WorldMap090", "日本"],
+    ["WorldMap013", "新加坡"],
+  ];
+
+  const WM_SELECT_GROUPS = [
+    { label: "🌍 全服总览", keys: ["WorldMap", "WorldMap000"] },
+    { label: "🏝️ 金银岛及周边", keys: ["WorldMap010", "WorldMap011", "WorldMap012", "WorldMap017", "WorldMap018"] },
+    { label: "❄️ 神秘岛 · 雪域 · 狮子王之城", keys: ["WorldMap020", "WorldMap021", "WorldMap022", "WorldMap040"] },
+    { label: "⏰ 时间湖 · 神木村 · 武陵 · 沙漠 · 神殿", keys: ["WorldMap030", "WorldMap031", "WorldMap032", "WorldMap050", "WorldMap051", "WorldMap060", "WorldMap070", "WorldMap080"] },
+    { label: "✈️ 海外 · 次元世界 · 特色区域", keys: ["WorldMap100", "WorldMap101", "WorldMap110", "WorldMap141", "WorldMap142", "WorldMap013", "WorldMap014", "WorldMap015", "WorldMap016", "WorldMap090", "WorldMap091", "WorldMap092", "WorldMap093", "WorldMap094", "WorldMap143", "WorldMap140"] },
+  ];
+
+  function updateWmIdleHoverTip(customMsg = null) {
+    const tip = $("#wmHoverTip");
+    if (!tip) return;
+    if (customMsg) {
+      tip.textContent = customMsg;
+      return;
+    }
+    const modeTxt = state.routePickTarget === "from" ? "🟢 起点" : "🔴 终点";
+    const meta = wmIndexData && wmIndexData.maps && wmIndexData.maps[activeWmIdx];
+    const hasParent = Boolean(meta && meta[4] >= 0);
+    tip.textContent = `当前点击圆点设为【${modeTxt}】· 点击子区域可钻取细化地图${hasParent ? " · 右键返回上级" : ""}`;
+  }
+
+  function closeWmSpotPopover() {
+    const pop = $("#wmSpotPopover");
+    if (pop) {
+      pop.hidden = true;
+      pop.innerHTML = "";
+    }
+  }
+
+  function populateWmRegionSelect() {
+    const sel = $("#wmRegionSelect");
+    if (!sel || !wmIndexData || !wmIndexData.maps || wmRegionSelectReady) return;
+    const keyToIdx = new Map();
+    wmIndexData.maps.forEach((m, idx) => keyToIdx.set(m[0], idx));
+    const used = new Set();
+    const groupsHtml = [];
+
+    for (const grp of WM_SELECT_GROUPS) {
+      const opts = [];
+      for (const k of grp.keys) {
+        const idx = keyToIdx.get(k);
+        if (idx == null) continue;
+        used.add(idx);
+        const m = wmIndexData.maps[idx];
+        const sc = (wmIndexData.spots && wmIndexData.spots[idx]) ? wmIndexData.spots[idx].length : 0;
+        opts.push(`<option value="${idx}">${esc(m[1])}${sc ? ` (${sc}点)` : ""}</option>`);
+      }
+      if (opts.length) {
+        groupsHtml.push(`<optgroup label="${esc(grp.label)}">${opts.join("")}</optgroup>`);
+      }
+    }
+    // Any remaining WorldMaps not in predefined groups
+    const extraOpts = [];
+    wmIndexData.maps.forEach((m, idx) => {
+      if (!used.has(idx)) {
+        extraOpts.push(`<option value="${idx}">${esc(m[1])}</option>`);
+      }
+    });
+    if (extraOpts.length) {
+      groupsHtml.push(`<optgroup label="其他大地图">${extraOpts.join("")}</optgroup>`);
+    }
+    sel.innerHTML = groupsHtml.join("");
+    wmRegionSelectReady = true;
+  }
+
+  function computeWmRouteOverlay(stops) {
+    wmRoutePointsByIdx = new Map();
+    wmRouteOrder = [];
+    if (!wmIndexData || !wmIndexData.maps || !stops || !stops.length) return;
+
     const detailMap = wmIndexData.detail || {};
     const masterMap = wmIndexData.master || {};
 
-    // 1. Collect specific regional WorldMap tabs in traversal order
-    const byWm = new Map();
-    const order = [];
+    // 1. Per-regional WorldMap polyline points
+    const regOrder = [];
     for (let i = 0; i < stops.length; i++) {
       const st = stops[i];
       const hit = detailMap[String(st.mapId)];
       if (!hit) continue;
       const [wmIdx, px, py] = hit;
-      if (!byWm.has(wmIdx)) {
-        byWm.set(wmIdx, []);
-        order.push(wmIdx);
+      if (!wmRoutePointsByIdx.has(wmIdx)) {
+        wmRoutePointsByIdx.set(wmIdx, []);
+        regOrder.push(wmIdx);
       }
-      const arr = byWm.get(wmIdx);
+      const arr = wmRoutePointsByIdx.get(wmIdx);
       const nd = navNodes.get(st.mapId);
       const isTransitFromPrev = Boolean(st.prevEdge && st.prevEdge.kind >= 3);
       const prev = arr[arr.length - 1];
@@ -3565,6 +3770,7 @@
           px, py,
           stopIdx: i,
           endStopIdx: i,
+          mapId: st.mapId,
           name: nd ? nd.mn : String(st.mapId),
           isStart: st.isStart,
           isDest: st.isDest,
@@ -3573,7 +3779,7 @@
       }
     }
 
-    // 2. Collect Master WorldMap ('WorldMap') points for cross-region overview
+    // 2. Master WorldMap ('WorldMap', idx 0) points for cross-region overview
     const masterPts = [];
     for (let i = 0; i < stops.length; i++) {
       const st = stops[i];
@@ -3592,6 +3798,7 @@
           px, py,
           stopIdx: i,
           endStopIdx: i,
+          mapId: st.mapId,
           name: nd ? nd.mn : String(st.mapId),
           isStart: st.isStart,
           isDest: st.isDest,
@@ -3600,35 +3807,65 @@
       }
     }
 
-    const tabs = [];
-    const isMultiRegion = order.length >= 2 || masterPts.length >= 2;
-    const masterMeta = mapsMeta[0];
+    const masterMeta = wmIndexData.maps[0];
+    const isMultiRegion = regOrder.length >= 2 || masterPts.length >= 2;
     if (isMultiRegion && masterMeta && masterMeta[0] === "WorldMap" && masterPts.length >= 2) {
-      tabs.push({
-        key: masterMeta[0],
-        title: "🌍 全服大地图总览",
-        w: masterMeta[2],
-        h: masterMeta[3],
-        isMaster: true,
-        points: masterPts,
-      });
+      wmRoutePointsByIdx.set(0, masterPts);
+      wmRouteOrder.push(0);
+    }
+    for (const idx of regOrder) {
+      wmRouteOrder.push(idx);
+    }
+  }
+
+  function renderWmBrowserControls() {
+    const card = $("#wmPickerCard");
+    if (!card || !wmIndexData || !wmIndexData.maps) return;
+    card.hidden = false;
+    populateWmRegionSelect();
+
+    const mapsMeta = wmIndexData.maps;
+    if (activeWmIdx < 0 || activeWmIdx >= mapsMeta.length) activeWmIdx = 0;
+    const curMeta = mapsMeta[activeWmIdx];
+
+    const sel = $("#wmRegionSelect");
+    if (sel) sel.value = String(activeWmIdx);
+
+    const backBtn = $("#wmBackBtn");
+    if (backBtn) {
+      const parentIdx = curMeta[4] != null ? curMeta[4] : -1;
+      if (parentIdx >= 0 && mapsMeta[parentIdx]) {
+        backBtn.hidden = false;
+        backBtn.dataset.wmGoto = String(parentIdx);
+        backBtn.textContent = `↩ 返回 ${mapsMeta[parentIdx][1]}`;
+      } else {
+        backBtn.hidden = true;
+      }
     }
 
-    for (const wmIdx of order) {
-      const meta = mapsMeta[wmIdx];
-      const pts = byWm.get(wmIdx);
-      if (!meta || !pts || !pts.length) continue;
-      tabs.push({
-        key: meta[0],
-        title: `🗺️ ${meta[1]}`,
-        w: meta[2],
-        h: meta[3],
-        isMaster: false,
-        points: pts,
-      });
-    }
+    const tabsEl = $("#wmRouteTabs");
+    if (tabsEl) {
+      const parts = [];
+      const routeIdxSet = new Set(wmRouteOrder);
+      if (wmRouteOrder.length) {
+        for (const rIdx of wmRouteOrder) {
+          const rm = mapsMeta[rIdx];
+          if (!rm) continue;
+          const lbl = rIdx === 0 ? "📍 全服路线总览" : `📍 ${rm[1]}`;
+          parts.push(`<button type="button" class="wm-tab-btn is-route-tab${rIdx === activeWmIdx ? " active" : ""}" data-wm-goto="${rIdx}">${esc(lbl)}</button>`);
+        }
+        parts.push(`<span class="wm-tab-divider" aria-hidden="true"></span>`);
+      }
 
-    return tabs;
+      const keyToIdx = new Map();
+      mapsMeta.forEach((m, idx) => keyToIdx.set(m[0], idx));
+      for (const [key, shortName] of WM_POPULAR_KEYS) {
+        const idx = keyToIdx.get(key);
+        if (idx == null || routeIdxSet.has(idx)) continue;
+        parts.push(`<button type="button" class="wm-tab-btn${idx === activeWmIdx ? " active" : ""}" data-wm-goto="${idx}">${esc(shortName)}</button>`);
+      }
+      tabsEl.innerHTML = parts.join("");
+    }
   }
 
   function _drawArrowAt(ctx, x1, y1, x2, y2, col) {
@@ -3652,18 +3889,64 @@
     ctx.restore();
   }
 
+  function _findDrillLinkForSpot(px, py, links) {
+    if (!links || !links.length) return null;
+    let best = null;
+    let bestArea = Infinity;
+    for (const lk of links) {
+      const [lx, ly, lw, lh, targetIdx, label] = lk;
+      if (px >= lx && px <= lx + lw && py >= ly && py <= ly + lh) {
+        const area = lw * lh;
+        if (area < bestArea) {
+          bestArea = area;
+          best = { targetIdx, label };
+        }
+      }
+    }
+    return best;
+  }
+
+  function _spotDisplayName(spot) {
+    if (spot.title) return spot.title;
+    const primary = spot.mids && spot.mids.length ? navNodes.get(spot.mids[0]) : null;
+    return primary ? primary.mn : "地图点位";
+  }
+
+  function _getSingleEndpointPosOnWm(mapId, wmIdx) {
+    if (mapId == null || !wmIndexData) return null;
+    const key = String(mapId);
+    if (wmIdx === 0) {
+      const m = (wmIndexData.master || {})[key];
+      return m ? [m[0], m[1]] : null;
+    }
+    const d = (wmIndexData.detail || {})[key];
+    if (d && d[0] === wmIdx) return [d[1], d[2]];
+    // Also check if mapId sits inside one of this WorldMap's clickable spots
+    const rawSpots = (wmIndexData.spots && wmIndexData.spots[wmIdx]) || [];
+    for (const sp of rawSpots) {
+      if (sp[3] && sp[3].includes(mapId)) return [sp[0], sp[1]];
+    }
+    return null;
+  }
+
   async function drawActiveWorldMapCanvas() {
     const canvas = $("#wmOverviewCanvas");
-    const tab = activeWmTabs[activeWmTabIdx];
-    if (!canvas || !tab) return;
+    if (!canvas || !wmIndexData || !wmIndexData.maps) return;
+    const meta = wmIndexData.maps[activeWmIdx];
+    if (!meta) return;
 
-    const imgUrl = `data/worldmaps/${tab.key}.webp`;
+    const [wmKey, _wmTitle, wmW, wmH] = meta;
+    const isMaster = wmKey === "WorldMap";
+    const rp = _rawPaths();
+    const imgUrl = (rp && rp.worldmaps)
+      ? `${rp.worldmaps}/${wmKey}.png`
+      : `data/worldmaps/${wmKey}.webp`;
     const img = await loadImageCached(imgUrl);
-    if (!canvas.isConnected || activeWmTabs[activeWmTabIdx] !== tab) return;
+    if (!canvas.isConnected || wmIndexData.maps[activeWmIdx]?.[0] !== wmKey) return;
 
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(300, rect.width || 640);
-    const cssH = Math.max(220, rect.height || Math.round((cssW * tab.h) / tab.w));
+    const cssH = Math.max(220, rect.height || Math.round((cssW * wmH) / wmW));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
@@ -3677,26 +3960,126 @@
     ctx.fillRect(0, 0, cssW, cssH);
     if (img) {
       ctx.drawImage(img, 0, 0, cssW, cssH);
-      // Very subtle dim veil so glowing route lines pop vividly on bright maps
-      ctx.fillStyle = "rgba(15, 23, 42, 0.18)";
+      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
       ctx.fillRect(0, 0, cssW, cssH);
     }
 
-    const sx = cssW / tab.w;
-    const sy = cssH / tab.h;
-    const pts = tab.points.map((p) => ({ ...p, x: p.px * sx, y: p.py * sy }));
-    activeWmHotspots = pts;
+    const sx = cssW / wmW;
+    const sy = cssH / wmH;
 
-    // 2. Route polyline segments (dark contrast halo + bright glowing core + arrowheads)
-    if (pts.length >= 2) {
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i], b = pts[i + 1];
-        const isJump = tab.isMaster || b.isTransit;
+    // Project drill-down links & clickable spots onto screen coords
+    const rawLinks = (wmIndexData.links && wmIndexData.links[activeWmIdx]) || [];
+    wmRenderedLinks = rawLinks.map(([lx, ly, lw, lh, targetIdx, label]) => ({
+      x: lx * sx, y: ly * sy, w: lw * sx, h: lh * sy,
+      area: lw * lh,
+      targetIdx, label,
+    }));
+
+    const routePtsRaw = wmRoutePointsByIdx.get(activeWmIdx) || [];
+    const routePts = routePtsRaw.map((p) => ({ ...p, x: p.px * sx, y: p.py * sy }));
+    const routePosMap = new Map();
+    for (const rpPt of routePts) {
+      routePosMap.set(`${rpPt.px},${rpPt.py}`, rpPt);
+    }
+
+    const rawSpots = (wmIndexData.spots && wmIndexData.spots[activeWmIdx]) || [];
+    wmRenderedSpots = rawSpots.map((sp) => {
+      const px = sp[0], py = sp[1], spType = sp[2], mids = sp[3] || [], title = sp[4] || "";
+      const drillLink = _findDrillLinkForSpot(px, py, rawLinks);
+      const routeStop = routePosMap.get(`${px},${py}`) || null;
+      return {
+        px, py,
+        x: px * sx,
+        y: py * sy,
+        type: spType,
+        mids,
+        title,
+        drillLink,
+        routeStop,
+      };
+    });
+
+    // 2. Highlight hovered MapLink drill-down region (when cursor is on region background, not a specific spot)
+    if (wmHoveredLink && !wmHoveredSpot) {
+      const lk = wmHoveredLink;
+      ctx.save();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.fillRect(lk.x, lk.y, lk.w, lk.h);
+      ctx.strokeRect(lk.x, lk.y, lk.w, lk.h);
+      ctx.setLineDash([]);
+      ctx.restore();
+      _drawFloatingPill(
+        ctx,
+        lk.x + lk.w / 2,
+        Math.max(18, lk.y + 16),
+        `🔍 点击进入「${lk.label}」大地图`,
+        "rgba(2, 132, 199, 0.94)",
+        "#bae6fd",
+        "#ffffff",
+        11.5,
+        cssW,
+        cssH
+      );
+    }
+
+    // 3. Draw ALL clickable map spots so players can pick Start/End anywhere on the WorldMap!
+    const hasRouteOnThisWm = routePts.length >= 2;
+    for (let i = 0; i < wmRenderedSpots.length; i++) {
+      const sp = wmRenderedSpots[i];
+      const isTown = sp.type === 0 || sp.type === 3;
+      const isHovered = wmHoveredSpot && wmHoveredSpot.px === sp.px && wmHoveredSpot.py === sp.py;
+      const hasMobs = sp.mids.some((m) => {
+        const nd = navNodes.get(m);
+        return nd && nd.hasMobs;
+      });
+
+      ctx.save();
+      ctx.globalAlpha = isHovered ? 1 : (hasRouteOnThisWm ? 0.65 : 0.92);
+      const r = isHovered ? (isTown ? 7.2 : 6.0) : (isTown ? 5.6 : 4.2);
+
+      // Subtle glow for towns or hovered spots
+      if (isHovered) {
+        ctx.fillStyle = "rgba(253, 224, 71, 0.38)";
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r + 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isTown) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r + 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer dark casing
+      ctx.fillStyle = isTown ? "#0284c7" : (hasMobs ? "#f59e0b" : "#e2e8f0");
+      ctx.strokeStyle = isHovered ? "#fde047" : (isTown ? "#ffffff" : "#0f172a");
+      ctx.lineWidth = isHovered ? 2.4 : (isTown ? 2.0 : 1.7);
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner bright pinpoint for crisp game-dot aesthetic
+      if (isTown) {
+        ctx.fillStyle = "#e0f2fe";
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 4. Active Route polyline segments + arrowheads + intermediate waypoints
+    if (hasRouteOnThisWm) {
+      for (let i = 0; i < routePts.length - 1; i++) {
+        const a = routePts[i], b = routePts[i + 1];
+        const isJump = isMaster || b.isTransit;
         ctx.save();
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-
-        // High-contrast outer dark casing
         ctx.strokeStyle = "rgba(15, 23, 42, 0.88)";
         ctx.lineWidth = isJump ? 7.2 : 6.6;
         if (isJump) ctx.setLineDash([10, 6]);
@@ -3705,7 +4088,6 @@
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
 
-        // Glowing inner route line
         ctx.strokeStyle = isJump ? "#38bdf8" : "#fb923c";
         ctx.lineWidth = isJump ? 3.8 : 3.6;
         ctx.beginPath();
@@ -3717,129 +4099,333 @@
 
         _drawArrowAt(ctx, a.x, a.y, b.x, b.y, isJump ? "#bae6fd" : "#fef08a");
       }
+
+      for (let i = 1; i < routePts.length - 1; i++) {
+        const p = routePts[i];
+        ctx.save();
+        ctx.fillStyle = "#facc15";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // 3. Draw intermediate waypoint dots first
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      if (i === 0 || i === pts.length - 1) continue;
-      ctx.save();
-      ctx.fillStyle = "#facc15";
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+    // 5. Start (Green) & End (Rose-Red) Beacons (both when full route exists AND when picking endpoints individually!)
+    let startPin = null;
+    let endPin = null;
+    if (routePts.length >= 1) {
+      const first = routePts[0];
+      const last = routePts[routePts.length - 1];
+      startPin = { x: first.x, y: first.y, tag: first.isStart ? `起 · ${first.name}` : `入 · ${first.name}` };
+      if (last !== first) {
+        endPin = { x: last.x, y: last.y, tag: last.isDest ? `终 · ${last.name}` : `出 · ${last.name}` };
+      }
+    } else {
+      const sPos = _getSingleEndpointPosOnWm(state.routeFromId, activeWmIdx);
+      const ePos = _getSingleEndpointPosOnWm(state.routeToId, activeWmIdx);
+      if (sPos) {
+        const sn = navNodes.get(state.routeFromId);
+        startPin = { x: sPos[0] * sx, y: sPos[1] * sy, tag: `起 · ${sn ? sn.mn : ""}` };
+      }
+      if (ePos) {
+        const en = navNodes.get(state.routeToId);
+        endPin = { x: ePos[0] * sx, y: ePos[1] * sy, tag: `终 · ${en ? en.mn : ""}` };
+      }
     }
 
-    // 4. Draw Start (Green) & End (Red-Orange) Beacons + Floating Labels on top
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    const closeEnds = first && last && first !== last && Math.hypot(first.x - last.x, first.y - last.y) < 110;
-
-    if (first) {
+    const closeEnds = Boolean(startPin && endPin && Math.hypot(startPin.x - endPin.x, startPin.y - endPin.y) < 110);
+    if (startPin) {
       ctx.save();
       ctx.fillStyle = "rgba(16, 185, 129, 0.35)";
-      ctx.beginPath(); ctx.arc(first.x, first.y, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(startPin.x, startPin.y, 13, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#10b981";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(first.x, first.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(startPin.x, startPin.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
-      const tag = first.isStart ? `起 · ${first.name}` : `入 · ${first.name}`;
-      _drawFloatingPill(ctx, first.x, closeEnds ? first.y + 21 : first.y - 21, tag, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", 11.5, cssW, cssH);
+      _drawFloatingPill(ctx, startPin.x, closeEnds ? startPin.y + 21 : startPin.y - 21, startPin.tag, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", 11.5, cssW, cssH);
     }
 
-    if (last && last !== first) {
+    if (endPin) {
       ctx.save();
       ctx.fillStyle = "rgba(244, 63, 94, 0.38)";
-      ctx.beginPath(); ctx.arc(last.x, last.y, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(endPin.x, endPin.y, 14, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#f43f5e";
       ctx.strokeStyle = "#fef08a";
       ctx.lineWidth = 2.6;
-      ctx.beginPath(); ctx.arc(last.x, last.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(endPin.x, endPin.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.restore();
-      const tag = last.isDest ? `终 · ${last.name}` : `出 · ${last.name}`;
-      _drawFloatingPill(ctx, last.x, last.y - 22, tag, "rgba(159, 18, 57, 0.95)", "#fda4af", "#fff1f2", 11.5, cssW, cssH);
+      _drawFloatingPill(ctx, endPin.x, endPin.y - 22, endPin.tag, "rgba(159, 18, 57, 0.95)", "#fda4af", "#fff1f2", 11.5, cssW, cssH);
+    }
+
+    // 6. Hovered Spot Crisp Tooltip on very top (avoid overlapping Start/End pill right above the same dot)
+    if (wmHoveredSpot) {
+      const sp = wmHoveredSpot;
+      const nm = _spotDisplayName(sp);
+      const isAlreadyEndOrStart =
+        (startPin && Math.hypot(sp.x - startPin.x, sp.y - startPin.y) < 10) ||
+        (endPin && Math.hypot(sp.x - endPin.x, sp.y - endPin.y) < 10);
+      const multiSuffix = sp.mids.length > 1 ? ` (含${sp.mids.length}图)` : "";
+      const modeAction = (sp.mids.length > 1 || sp.drillLink || sp.routeStop)
+        ? "点此选择"
+        : (state.routePickTarget === "from" ? "点击设起点" : "点击设终点");
+      const pillY = (isAlreadyEndOrStart || sp.y < 36) ? sp.y + 24 : sp.y - 24;
+      _drawFloatingPill(
+        ctx,
+        sp.x,
+        pillY,
+        `📍 ${nm}${multiSuffix} · ${modeAction}`,
+        "rgba(15, 23, 42, 0.95)",
+        "#fde047",
+        "#fef9c3",
+        11.5,
+        cssW,
+        cssH
+      );
     }
 
     ctx.restore();
   }
 
-  function buildWorldMapOverviewHtml(stops) {
-    activeWmTabs = buildWorldMapTabs(stops);
-    activeWmTabIdx = 0;
-    if (!activeWmTabs.length) return "";
-
-    const tabsHtml = activeWmTabs.map((t, idx) => `
-      <button type="button" class="wm-tab-btn${idx === 0 ? " active" : ""}" data-wm-tab="${idx}">${esc(t.title)}</button>
-    `).join("");
-
-    return `
-      <div class="wm-overview-card" id="wmOverviewCard">
-        <div class="wm-ov-head">
-          <div class="wm-ov-title">🗺️ 游戏 W 键大地图路线总览</div>
-          <div class="wm-ov-tabs">${tabsHtml}</div>
-        </div>
-        <div class="wm-canvas-stage">
-          <canvas id="wmOverviewCanvas"></canvas>
-        </div>
-        <div class="wm-ov-foot">
-          <div class="wm-ov-legend">
-            <span>🟢 起点/进入</span>
-            <span>🟠 陆地步行路线</span>
-            <span>🔵 跨区交通/捷径</span>
-            <span>🔴 终点/离开</span>
-          </div>
-          <span id="wmHoverTip">点击大地图上的节点可直达下方对应步骤</span>
-        </div>
-      </div>
-    `;
+  function _hitTestWmSpot(mx, my, radius = 16) {
+    let best = null;
+    let bestD = radius;
+    for (let i = 0; i < wmRenderedSpots.length; i++) {
+      const sp = wmRenderedSpots[i];
+      const d = Math.hypot(sp.x - mx, sp.y - my);
+      if (d < bestD) {
+        bestD = d;
+        best = sp;
+      }
+    }
+    return best;
   }
 
-  function bindWorldMapCanvasClick() {
+  function _hitTestWmLink(mx, my) {
+    let best = null;
+    let bestArea = Infinity;
+    for (let i = 0; i < wmRenderedLinks.length; i++) {
+      const lk = wmRenderedLinks[i];
+      if (mx >= lk.x && mx <= lk.x + lk.w && my >= lk.y && my <= lk.y + lk.h) {
+        if (lk.area < bestArea) {
+          bestArea = lk.area;
+          best = lk;
+        }
+      }
+    }
+    return best;
+  }
+
+  function _applyWorldMapPointPick(which, mapId, { keepWmView = true } = {}) {
+    const mid = Number(mapId);
+    if (!navNodes.has(mid)) return;
+    const nd = navNodes.get(mid);
+    wmHoveredSpot = null;
+    closeWmSpotPopover();
+
+    if (which === "from") {
+      state.routeFromId = mid;
+      if (state.routeToId == null) {
+        state.routePickTarget = "to";
+      }
+    } else {
+      state.routeToId = mid;
+    }
+
+    closeRouteDropdowns();
+    syncRouteInputsFromState();
+    renderRouteResult({ preserveWmView: keepWmView });
+    const roleTxt = which === "from" ? "起点" : "终点";
+    const nextHint = (which === "from" && state.routeToId == null) ? "，现在可继续点击终点圆点" : "";
+    updateWmIdleHoverTip(`✅ 已在大地图将「${nd.mn}」设为${roleTxt}${nextHint}`);
+  }
+
+  function openWmSpotPopover(spot) {
+    const pop = $("#wmSpotPopover");
+    const stage = $("#wmCanvasStage");
+    if (!pop || !stage) return;
+
+    const title = _spotDisplayName(spot);
+    const actions = [];
+    if (spot.drillLink) {
+      actions.push(`<button type="button" class="wm-pop-drill-btn" data-wm-goto="${spot.drillLink.targetIdx}">🔍 进入「${esc(spot.drillLink.label)}」细化大地图选点 →</button>`);
+    }
+    if (spot.routeStop) {
+      actions.push(`<button type="button" class="wm-pop-jump-btn" data-wm-scroll-step="${spot.routeStop.stopIdx}">📍 跳到下方第 ${spot.routeStop.stopIdx + 1} 步传送门图</button>`);
+    }
+
+    const rowsHtml = (spot.mids || []).map((mid) => {
+      const nd = navNodes.get(mid);
+      if (!nd) return "";
+      const isFrom = state.routeFromId === mid;
+      const isTo = state.routeToId === mid;
+      const ico = nd.isTown ? "🏙️" : (nd.hasMobs ? "⚔️" : "🗺️");
+      const statusTag = isFrom ? " · 当前起点" : isTo ? " · 当前终点" : "";
+      return `
+        <div class="wm-pop-row${isFrom ? " is-from" : isTo ? " is-to" : ""}">
+          <div class="wm-pop-map-info">
+            <div class="wm-pop-map-nm">${ico} ${esc(nd.mn)}</div>
+            <div class="wm-pop-map-sn">${esc((nd.sn && nd.sn !== nd.mn ? nd.sn : nd.regCn) + statusTag)}</div>
+          </div>
+          <div class="wm-pop-btns">
+            <button type="button" class="wm-pop-set-btn start" data-wm-pick="from" data-wm-map="${mid}">设起点</button>
+            <button type="button" class="wm-pop-set-btn end" data-wm-pick="to" data-wm-map="${mid}">设终点</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    pop.innerHTML = `
+      <div class="wm-pop-head">
+        <div class="wm-pop-title">📍 ${esc(title)}${spot.mids.length > 1 ? ` · 共 ${spot.mids.length} 图` : ""}</div>
+        <button type="button" class="wm-pop-close" data-wm-pop-close aria-label="关闭选点弹窗">×</button>
+      </div>
+      ${actions.length ? `<div class="wm-pop-actions">${actions.join("")}</div>` : ""}
+      <div class="wm-pop-list">${rowsHtml}</div>
+    `;
+    pop.hidden = false;
+
+    // Smart anchor positioning clamped neatly inside #wmCanvasStage
+    const stW = stage.clientWidth || 640;
+    const stH = stage.clientHeight || 470;
+    const pW = pop.offsetWidth || 280;
+    const pH = pop.offsetHeight || 180;
+    let left = spot.x + 16;
+    if (left + pW > stW - 8) left = spot.x - pW - 16;
+    left = Math.max(8, Math.min(stW - pW - 8, left));
+    let top = spot.y - pH / 2;
+    top = Math.max(8, Math.min(stH - pH - 8, top));
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+  }
+
+  function switchWorldMapTo(newIdx) {
+    if (!wmIndexData || !wmIndexData.maps) return;
+    const idx = Number(newIdx);
+    if (idx < 0 || idx >= wmIndexData.maps.length) return;
+    activeWmIdx = idx;
+    wmHoveredSpot = null;
+    wmHoveredLink = null;
+    closeWmSpotPopover();
+    renderWmBrowserControls();
+    drawActiveWorldMapCanvas();
+    updateWmIdleHoverTip();
+  }
+
+  function ensureWmCanvasEventsBound() {
+    if (wmCanvasBound) return;
     const canvas = $("#wmOverviewCanvas");
+    const sel = $("#wmRegionSelect");
     if (!canvas) return;
-    canvas.addEventListener("click", (e) => {
-      if (!activeWmHotspots.length) return;
+    wmCanvasBound = true;
+
+    if (sel) {
+      sel.addEventListener("change", (e) => {
+        switchWorldMapTo(Number(e.target.value));
+      });
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
       const r = canvas.getBoundingClientRect();
       const mx = e.clientX - r.left;
       const my = e.clientY - r.top;
-      let best = null, bestD = 26;
-      for (const p of activeWmHotspots) {
-        const d = Math.hypot(p.x - mx, p.y - my);
-        if (d < bestD) { bestD = d; best = p; }
-      }
-      if (best) {
-        const stepEl = document.getElementById(`rstep-${best.stopIdx}`);
-        if (stepEl) {
-          const detParent = stepEl.closest("details");
-          if (detParent && !detParent.open) detParent.open = true;
-          stepEl.scrollIntoView({ behavior: "smooth", block: "center" });
-          stepEl.classList.add("is-flash");
-          setTimeout(() => stepEl.classList.remove("is-flash"), 1400);
+      const hitSpot = _hitTestWmSpot(mx, my, 16);
+      const hitLink = hitSpot ? null : _hitTestWmLink(mx, my);
+
+      const spotChanged = (hitSpot && wmHoveredSpot)
+        ? (hitSpot.px !== wmHoveredSpot.px || hitSpot.py !== wmHoveredSpot.py)
+        : (hitSpot !== wmHoveredSpot);
+      const linkChanged = (hitLink && wmHoveredLink)
+        ? (hitLink.targetIdx !== wmHoveredLink.targetIdx)
+        : (hitLink !== wmHoveredLink);
+
+      if (spotChanged || linkChanged) {
+        wmHoveredSpot = hitSpot;
+        wmHoveredLink = hitLink;
+        canvas.style.cursor = (hitSpot || hitLink) ? "pointer" : "default";
+        drawActiveWorldMapCanvas();
+        if (hitSpot) {
+          const nm = _spotDisplayName(hitSpot);
+          const role = state.routePickTarget === "from" ? "起点" : "终点";
+          updateWmIdleHoverTip(
+            hitSpot.mids.length > 1 || hitSpot.drillLink
+              ? `📍 ${nm}（含 ${hitSpot.mids.length} 张地图 · 点击选择起点/终点${hitSpot.drillLink ? "或进入细化大地图" : ""}）`
+              : `📍 ${nm}（点击设为【${role}】）`
+          );
+        } else if (hitLink) {
+          updateWmIdleHoverTip(`🔍 点击进入「${hitLink.label}」细化大地图进行选点`);
+        } else {
+          updateWmIdleHoverTip();
         }
       }
     });
-    canvas.addEventListener("mousemove", (e) => {
-      if (!activeWmHotspots.length) return;
+
+    canvas.addEventListener("mouseleave", () => {
+      if (wmHoveredSpot || wmHoveredLink) {
+        wmHoveredSpot = null;
+        wmHoveredLink = null;
+        drawActiveWorldMapCanvas();
+        updateWmIdleHoverTip();
+      }
+    });
+
+    canvas.addEventListener("click", (e) => {
       const r = canvas.getBoundingClientRect();
       const mx = e.clientX - r.left;
       const my = e.clientY - r.top;
-      let best = null, bestD = 22;
-      for (const p of activeWmHotspots) {
-        const d = Math.hypot(p.x - mx, p.y - my);
-        if (d < bestD) { bestD = d; best = p; }
+      const hitSpot = _hitTestWmSpot(mx, my, 20);
+      if (hitSpot) {
+        if (hitSpot.mids.length === 1 && !hitSpot.drillLink && !hitSpot.routeStop) {
+          // Instant 1-click selection for single-map field dots!
+          _applyWorldMapPointPick(state.routePickTarget, hitSpot.mids[0], { keepWmView: true });
+        } else {
+          openWmSpotPopover(hitSpot);
+        }
+        return;
       }
-      const tip = $("#wmHoverTip");
-      if (tip) {
-        tip.textContent = best
-          ? `📍 第 ${best.stopIdx + 1} 站 · ${best.name}（点击跳到该步传送门图）`
-          : "点击大地图上的节点可直达下方对应步骤";
+
+      closeWmSpotPopover();
+      const hitLink = _hitTestWmLink(mx, my);
+      if (hitLink) {
+        switchWorldMapTo(hitLink.targetIdx);
       }
     });
+
+    // Right-click zooms back out to parent WorldMap just like in-game MapleStory 'W'!
+    canvas.addEventListener("contextmenu", (e) => {
+      const meta = wmIndexData && wmIndexData.maps && wmIndexData.maps[activeWmIdx];
+      const parentIdx = meta && meta[4] != null ? meta[4] : -1;
+      if (parentIdx >= 0) {
+        e.preventDefault();
+        switchWorldMapTo(parentIdx);
+      }
+    });
+  }
+
+  function updateInteractiveWorldMap(stops, { preserveWmView = false } = {}) {
+    if (!wmIndexData || !wmIndexData.maps) return;
+    computeWmRouteOverlay(stops);
+
+    if (!preserveWmView) {
+      if (wmRouteOrder.length > 0) {
+        activeWmIdx = wmRouteOrder[0];
+      } else {
+        // Focus on destination or start's regional WorldMap if available, else Master WorldMap (0)
+        const focusId = state.routeToId != null ? state.routeToId : state.routeFromId;
+        const det = focusId != null ? (wmIndexData.detail || {})[String(focusId)] : null;
+        if (det && det[0] != null) activeWmIdx = det[0];
+      }
+    }
+
+    closeWmSpotPopover();
+    renderWmBrowserControls();
+    ensureWmCanvasEventsBound();
+    drawActiveWorldMapCanvas();
+    updateWmIdleHoverTip();
   }
 
   // ==================== INLINE STEP PORTAL MINI-MAP LAZY HYDRATION ====================
@@ -3867,7 +4453,7 @@
       isDest: stop.isDest,
     };
 
-    const mmUrl = getAtlasUrlByIdx(nd.mmIdx);
+    const mmUrl = getMinimapUrlById(nd.id, nd.mmIdx);
     const mmPromise = mmUrl ? loadImageCached(mmUrl) : Promise.resolve(null);
     let detail = null;
     try {
@@ -4282,18 +4868,19 @@
     `;
   }
 
-  function renderRouteResult() {
+  function renderRouteResult({ preserveWmView = false } = {}) {
     const box = $("#routeResultBox");
     if (!box || !navGraphData) return;
 
     if (state.routeFromId == null || state.routeToId == null) {
       activeRouteStops = [];
       box.innerHTML = `
-        <div class="route-result-card" style="text-align:center;color:#64748b;padding:22px 14px">
-          <div style="font-size:14px;font-weight:700;color:#1e3a5f;margin-bottom:5px">请选择起点和终点地图（可点上方主城胶囊或下方跨大区星图）</div>
-          <div style="font-size:12.5px">示例：从 <b>射手村</b> → <b>被遗忘的龙之巢穴</b>（自动在游戏 W 键大地图画线，并展示每一步进/出传送门点位图）</div>
+        <div class="route-result-card" style="text-align:center;color:#64748b;padding:18px 14px">
+          <div style="font-size:14px;font-weight:700;color:#1e3a5f;margin-bottom:5px">直接点击上方 W 键大地图上的任意圆点，或使用输入框选择起点与终点</div>
+          <div style="font-size:12.5px">支持切换「🟢 起点 / 🔴 终点」模式，点进各区域大地图（如<b>金银岛 / 狮子王之城 / 神木村</b>）直接点选任意野外图规划路线</div>
         </div>
       `;
+      updateInteractiveWorldMap([], { preserveWmView });
       renderGeoTransitMap(null);
       return;
     }
@@ -4305,6 +4892,7 @@
     if (state.routeFromId === state.routeToId) {
       activeRouteStops = [];
       box.innerHTML = `<div class="route-result-card"><div class="rr-title">🏁 起点和终点相同：<b>${esc(fromNode.mn)}</b>，已在目的地！</div></div>`;
+      updateInteractiveWorldMap([], { preserveWmView });
       renderGeoTransitMap(null);
       return;
     }
@@ -4321,6 +4909,7 @@
           <div style="font-size:12.5px;color:#64748b">可能是特殊活动地图、单向出岛（如返回彩虹岛）或仅限任务/副本 NPC 传送的独立空间。</div>
         </div>
       `;
+      updateInteractiveWorldMap([], { preserveWmView });
       renderGeoTransitMap(null);
       return;
     }
@@ -4410,7 +4999,6 @@
     ` : "";
 
     const transitCount = steps.filter((s) => s.edge.kind >= 3).length;
-    const wmOverviewHtml = buildWorldMapOverviewHtml(stops);
 
     // Build step list with automatic collapsible folding for consecutive long tower climbs (>= 4 floors)
     const stepsHtml = [];
@@ -4467,16 +5055,12 @@
           </div>
         </div>
         ${compareHtml}
-        ${wmOverviewHtml}
         <div class="route-steps">${stepsHtml.join("")}</div>
       </div>
     `;
 
-    // Render W-Key WorldMap canvas + mount inline step mini-maps + spotlight geo transit map!
-    if (activeWmTabs.length) {
-      drawActiveWorldMapCanvas();
-      bindWorldMapCanvasClick();
-    }
+    // Render unified W-Key WorldMap (clickable spots + route polyline) + mount inline step mini-maps + spotlight geo transit map!
+    updateInteractiveWorldMap(stops, { preserveWmView });
     mountMiniPortalObservers();
     renderGeoTransitMap(activeRes);
   }
@@ -4618,20 +5202,50 @@
         return;
       }
 
-      // Switch W-Key WorldMap overview tab
-      const wmTabBtn = e.target.closest("[data-wm-tab]");
-      if (wmTabBtn) {
-        activeWmTabIdx = Number(wmTabBtn.dataset.wmTab);
-        $$(".wm-tab-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.wmTab) === activeWmTabIdx));
-        drawActiveWorldMapCanvas();
+      // Switch W-Key WorldMap region (tabs, Back button, or popover drill-down)
+      const wmGotoBtn = e.target.closest("[data-wm-goto]");
+      if (wmGotoBtn) {
+        switchWorldMapTo(Number(wmGotoBtn.dataset.wmGoto));
         return;
+      }
+
+      // WorldMap spot popover: pick Start or End directly
+      const wmPickBtn = e.target.closest("[data-wm-pick]");
+      if (wmPickBtn) {
+        _applyWorldMapPointPick(wmPickBtn.dataset.wmPick, Number(wmPickBtn.dataset.wmMap), { keepWmView: true });
+        return;
+      }
+
+      // WorldMap spot popover: scroll to step below
+      const wmScrollBtn = e.target.closest("[data-wm-scroll-step]");
+      if (wmScrollBtn) {
+        const stopIdx = Number(wmScrollBtn.dataset.wmScrollStep);
+        closeWmSpotPopover();
+        const stepEl = document.getElementById(`rstep-${stopIdx}`);
+        if (stepEl) {
+          const detParent = stepEl.closest("details");
+          if (detParent && !detParent.open) detParent.open = true;
+          stepEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          stepEl.classList.add("is-flash");
+          setTimeout(() => stepEl.classList.remove("is-flash"), 1400);
+        }
+        return;
+      }
+
+      // Close WorldMap spot popover
+      if (e.target.closest("[data-wm-pop-close]")) {
+        closeWmSpotPopover();
+        return;
+      }
+      if (!e.target.closest("#wmSpotPopover") && !e.target.closest("#wmOverviewCanvas")) {
+        closeWmSpotPopover();
       }
 
       // Toggle inline step portal maps ON/OFF
       const toggleStepMapsBtn = e.target.closest("[data-toggle-step-maps]");
       if (toggleStepMapsBtn) {
         state.routeShowStepMaps = !state.routeShowStepMaps;
-        renderRouteResult();
+        renderRouteResult({ preserveWmView: true });
         return;
       }
 
@@ -5007,14 +5621,18 @@
 
     // ESC key & resize
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeAllModals(true);
+      if (e.key === "Escape") {
+        closeWmSpotPopover();
+        closeAllModals(true);
+      }
     });
     window.addEventListener("resize", () => {
       if (activeMapViewer) {
         activeMapViewer._resize();
         activeMapViewer.draw();
       }
-      if (state.tab === "route" && activeWmTabs.length) {
+      if (state.tab === "route" && wmIndexData) {
+        closeWmSpotPopover();
         drawActiveWorldMapCanvas();
       }
     });

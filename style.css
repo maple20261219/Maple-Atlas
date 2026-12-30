@@ -901,6 +901,17 @@ button, input, select {
   image-rendering: crisp-edges;
 }
 
+.spr-raw-img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .spr-fallback {
   font-size: 18px;
   opacity: 0.45;
@@ -2609,7 +2620,104 @@ button, input, select {
 .wm-ov-tabs {
   display: flex;
   flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.wm-pick-mode-bar {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wm-pick-lbl {
+  font-size: 12px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.wm-mode-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.42);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.wm-mode-btn:hover {
+  border-color: #93c5fd;
+  color: #fff;
+}
+
+.wm-mode-btn.active[data-rtarget="from"] {
+  background: linear-gradient(135deg, #059669, #10b981);
+  border-color: #6ee7b7;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.42);
+}
+
+.wm-mode-btn.active[data-rtarget="to"] {
+  background: linear-gradient(135deg, #e11d48, #f43f5e);
+  border-color: #fda4af;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.42);
+}
+
+.wm-browser-bar {
+  padding: 8px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.wm-browser-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wm-back-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.wm-back-btn:hover {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: #fcd34d;
+  color: #fff;
+}
+
+.wm-region-select {
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+  min-width: 205px;
+}
+
+.wm-region-select:focus {
+  border-color: #38bdf8;
 }
 
 .wm-tab-btn {
@@ -2624,6 +2732,12 @@ button, input, select {
   transition: all 0.14s;
 }
 
+.wm-tab-btn.is-route-tab {
+  border-color: rgba(251, 146, 60, 0.6);
+  background: rgba(234, 88, 12, 0.22);
+  color: #fed7aa;
+}
+
 .wm-tab-btn:hover {
   border-color: #38bdf8;
   color: #fff;
@@ -2634,6 +2748,201 @@ button, input, select {
   border-color: #7dd3fc;
   color: #ffffff;
   box-shadow: 0 2px 10px rgba(14, 165, 233, 0.35);
+}
+
+.wm-tab-divider {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.35);
+  margin: 0 2px;
+}
+
+/* Interactive Spot Popover anchored inside WorldMap stage */
+.wm-spot-popover {
+  position: absolute;
+  z-index: 30;
+  width: min(296px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1.5px solid rgba(125, 211, 252, 0.65);
+  border-radius: 13px;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.68);
+  color: #f8fafc;
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+
+.wm-spot-popover[hidden] {
+  display: none !important;
+}
+
+.wm-pop-head {
+  padding: 8px 11px;
+  background: rgba(30, 41, 59, 0.92);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wm-pop-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-pop-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wm-pop-close:hover {
+  background: rgba(244, 63, 94, 0.35);
+  color: #fff;
+}
+
+.wm-pop-actions {
+  padding: 7px 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wm-pop-drill-btn,
+.wm-pop-jump-btn {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.wm-pop-drill-btn {
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.32), rgba(14, 165, 233, 0.2));
+  color: #bae6fd;
+}
+
+.wm-pop-drill-btn:hover {
+  background: rgba(14, 165, 233, 0.42);
+  color: #ffffff;
+}
+
+.wm-pop-jump-btn {
+  border: 1px solid rgba(251, 146, 60, 0.55);
+  background: rgba(234, 88, 12, 0.22);
+  color: #fed7aa;
+}
+
+.wm-pop-jump-btn:hover {
+  background: rgba(234, 88, 12, 0.38);
+  color: #ffffff;
+}
+
+.wm-pop-list {
+  padding: 7px 9px 9px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wm-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.wm-pop-row.is-from {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(6, 78, 59, 0.4);
+}
+
+.wm-pop-row.is-to {
+  border-color: rgba(251, 113, 133, 0.65);
+  background: rgba(136, 19, 55, 0.4);
+}
+
+.wm-pop-map-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.wm-pop-map-nm {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-pop-map-sn {
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wm-pop-btns {
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wm-pop-set-btn {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wm-pop-set-btn.start {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+}
+
+.wm-pop-set-btn.start:hover {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.wm-pop-set-btn.end {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+}
+
+.wm-pop-set-btn.end:hover {
+  background: #f43f5e;
+  color: #ffffff;
 }
 
 .wm-canvas-stage {

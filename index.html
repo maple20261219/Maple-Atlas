@@ -9,16 +9,16 @@
   <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>MapleSchool 刷怪·图鉴·任务攻略</title>
-  <link rel="preload" href="./data/index.json?v=20261222184420" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="./data/index.json?v=20261230235830" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./data/atlas/mob_00.webp" as="image" type="image/webp" />
   <script>
-    window.__ATLAS_VER__ = "20261222184420";
-    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261222184420").then(function (r) {
+    window.__ATLAS_VER__ = "20261230235830";
+    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261230235830").then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " 加载 data/index.json 失败");
       return r.json();
     });
   </script>
-  <link rel="stylesheet" href="./style.css?v=20261222184420" />
+  <link rel="stylesheet" href="./style.css?v=20261230235830" />
 </head>
 <body>
   <!-- Hero Header -->
@@ -329,8 +329,8 @@
     <!-- TAB 5: Inter-Region & Map Route Planner -->
     <section class="view" id="view-route" hidden>
       <div class="view-banner theme-route">
-        <span class="vb-title">🧭 全服地图导航 & 传送门指引</span>
-        <span class="vb-desc">输入<b>起点</b>和<b>终点地图</b>，在游戏 <b>W 键大地图</b> 上直接画线总览，并为每一步标注<b>进/出传送门点位图</b>与跨大区坐船、乘鹤、海豚、魔法种子换乘指引。</span>
+        <span class="vb-title">🧭 全服地图导航 & 大地图选点指引</span>
+        <span class="vb-desc">支持<b>输入框搜索</b>或直接在下方游戏 <b>W 键大地图</b> 上点击任意点位设<b>起点/终点</b>，自动画线总览并展示每一步<b>进/出传送门与乘车点位图</b>。</span>
       </div>
 
       <div class="route-planner-card">
@@ -338,7 +338,7 @@
           <div class="route-field">
             <label class="route-label" for="routeFromInput"><span class="rf-dot start">起</span> 起点地图</label>
             <div class="route-combo">
-              <input type="search" id="routeFromInput" autocomplete="off" placeholder="输入起点地图/城镇（如：射手村 / 天空之城 / 玩具城）" />
+              <input type="search" id="routeFromInput" autocomplete="off" placeholder="输入起点地图/城镇（如：射手村 / 狮子王城 / 天空之城）" />
               <button type="button" class="route-clear-btn" data-rclear="from" aria-label="清空起点">×</button>
               <div class="route-dropdown" id="routeFromDrop" hidden></div>
             </div>
@@ -349,7 +349,7 @@
           <div class="route-field">
             <label class="route-label" for="routeToInput"><span class="rf-dot end">终</span> 终点地图</label>
             <div class="route-combo">
-              <input type="search" id="routeToInput" autocomplete="off" placeholder="输入终点地图或城镇（如：被遗忘的龙之巢穴 / 蚂蚁广场 / 冰峰雪域）" />
+              <input type="search" id="routeToInput" autocomplete="off" placeholder="输入终点地图或城镇（如：高城墙2 / 被遗忘的龙之巢穴 / 蚂蚁广场）" />
               <button type="button" class="route-clear-btn" data-rclear="to" aria-label="清空终点">×</button>
               <div class="route-dropdown" id="routeToDrop" hidden></div>
             </div>
@@ -362,16 +362,50 @@
             <button type="button" class="rm-btn" data-rmode="regular">🚢 常规步行/坐船（免道具）</button>
           </div>
           <div class="route-pick-target">
-            <span>点下方主城填入：</span>
-            <button type="button" class="rt-btn" data-rtarget="from">起点</button>
-            <button type="button" class="rt-btn active" data-rtarget="to">终点</button>
+            <span>点主城/大地图填入：</span>
+            <button type="button" class="rt-btn" data-rtarget="from">🟢 起点</button>
+            <button type="button" class="rt-btn active" data-rtarget="to">🔴 终点</button>
           </div>
         </div>
 
         <div class="route-hubs-wrap" id="routeQuickHubs"></div>
       </div>
 
-      <!-- Computed Route Output (includes In-Game W WorldMap Route Line + Step-by-Step Portal Maps) -->
+      <!-- Unified Interactive 'W' Key WorldMap Point-Picker & Route Overview -->
+      <div class="wm-overview-card wm-picker-card" id="wmPickerCard" hidden>
+        <div class="wm-ov-head">
+          <div class="wm-ov-title">🗺️ 游戏 W 键大地图选点 & 路线总览</div>
+          <div class="wm-pick-mode-bar" role="group" aria-label="大地图点击选点模式">
+            <span class="wm-pick-lbl">点击点位设为：</span>
+            <button type="button" class="wm-mode-btn" data-rtarget="from">🟢 起点</button>
+            <button type="button" class="wm-mode-btn active" data-rtarget="to">🔴 终点</button>
+          </div>
+        </div>
+        <div class="wm-browser-bar">
+          <div class="wm-browser-top">
+            <button type="button" class="wm-back-btn" id="wmBackBtn" hidden>↩ 返回上级</button>
+            <select id="wmRegionSelect" class="wm-region-select" aria-label="选择游戏 W 键世界大地图"></select>
+          </div>
+          <div class="wm-ov-tabs" id="wmRouteTabs"></div>
+        </div>
+        <div class="wm-canvas-stage" id="wmCanvasStage">
+          <canvas id="wmOverviewCanvas"></canvas>
+          <div class="wm-spot-popover" id="wmSpotPopover" hidden></div>
+        </div>
+        <div class="wm-ov-foot">
+          <div class="wm-ov-legend">
+            <span>🔵 城镇/主城</span>
+            <span>⚪ 野外刷怪点</span>
+            <span>🟢 起点</span>
+            <span>🔴 终点</span>
+            <span>🟠 步行路线</span>
+            <span>💠 跨区航线</span>
+          </div>
+          <span id="wmHoverTip">点击大地图上任意圆点可设为起点或终点；点击区域可钻取细化地图（右键返回上级）</span>
+        </div>
+      </div>
+
+      <!-- Computed Route Output (Step-by-Step Entry/Exit Portal Maps) -->
       <div id="routeResultBox"></div>
 
       <!-- Redesigned Game-Geography Cross-Region Transit Navigator (dynamically spotlights traversed regions!) -->
@@ -560,6 +594,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261222184420" defer></script>
+  <script src="./app.js?v=20261230235830" defer></script>
 </body>
 </html>
