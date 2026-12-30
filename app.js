@@ -184,7 +184,9 @@
     if (src.includes("特里斯坦") || src.includes("寺院地下")) extra.push("蝙蝠魔 神殿 隐藏 安全区");
     if (src.includes("自由市场")) extra.push("fm 市场 安全区");
     if (src.includes("培训中心") || src.includes("图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) extra.push("转职 安全区");
-    if (src.includes("闹鬼宅邸")) extra.push("鬼屋 隐藏");
+    if (src.includes("闹鬼宅邸") || src.includes("玩具工作室") || src.includes("鬼屋") || src.includes("大厅") && src.includes("隐藏")) {
+      extra.push("鬼屋 闹鬼宅邸 烟囱 小丑 扭曲小丑 稻草人 死亡稻草人 腐烂骨怪");
+    }
     if (src.includes("遗忘之谷") || src.includes("浅谷") || src.includes("深谷")) extra.push("浅谷 深谷 特色");
     return extra.length ? ` ${extra.join(" ")}` : "";
   }
