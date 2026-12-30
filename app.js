@@ -95,13 +95,56 @@
   let wmRouteOrder = [];
   let wmRenderedSpots = [];
   let wmRenderedLinks = [];
+  let wmProjectedRoute = [];
+  let wmStageW = 640;
+  let wmStageH = 470;
+  let wmCurrentImgUrl = "";
+  let wmRafId = 0;
   let wmHoveredSpot = null;
   let wmHoveredLink = null;
   let wmCanvasBound = false;
   let wmRegionSelectReady = false;
   let miniCanvasObserver = null;
 
-  // Common player nicknames/abbreviations so searches like "狮子王城" / "冰封雪域" / "废都" always match
+  // Authoritative BOSS-group -> navigable BOSS room map_id (zero spawn-point clutter, direct navigation!)
+  const BOSS_GROUP_DEST_MAP = {
+    zakum:    { mapId: 280030000, label: "扎昆的祭台" },
+    horntail: { mapId: 240060200, label: "暗黑龙王洞穴" },
+    magnus:   { mapId: 401060200, label: "暴君之王座" },
+    pinkbean: { mapId: 270050100, label: "神的黄昏" },
+    vonleon:  { mapId: 211070100, label: "班·雷昂接见室" },
+    cwkpq:    { mapId: 610030010, label: "绯红大师之厅" },
+    tokyo:    { mapId: 802000101, label: "未来东京(卡姆那)" },
+  };
+
+  function getBossNavDestForMob(m) {
+    if (!m || !DATA) return null;
+    for (const grp of DATA.boss_presets || []) {
+      const dest = BOSS_GROUP_DEST_MAP[grp.key];
+      if (!dest) continue;
+      if ((grp.mobs || []).some((it) => it.id === m.id)) return dest;
+    }
+    const nm = m.n || "";
+    if (nm.includes("帕普拉图斯")) return { mapId: 220080001, label: "时间塔的本源(闹钟)" };
+    if (nm.includes("皮亚奴斯")) return { mapId: 230040420, label: "皮亚奴斯洞穴" };
+    if (nm.includes("武林妖僧")) return { mapId: 702060000, label: "少林秘室" };
+    if (nm.includes("拉瓦那")) return { mapId: 252030100, label: "拉瓦那黄金祭坛" };
+    if (nm.includes("暴力熊") || nm.includes("心疤狮王")) return { mapId: 551030200, label: "阴森世界(熊狮)" };
+    if (nm.includes("幽灵船长")) return { mapId: 541010100, label: "轮机舱(船长)" };
+    if (nm.includes("克雷塞尔")) return { mapId: 541020800, label: "千年树精王遗迹Ⅱ" };
+    if (nm.includes("女老板") || nm.includes("保镖")) return { mapId: 801040100, label: "恶梦的尽头(女老板)" };
+    if (nm.includes("天皇")) return { mapId: 800040410, label: "枫城天守阁最上阶" };
+    if (nm.includes("艾菲尼娅")) return { mapId: 300030500, label: "女王藏身处" };
+    if (nm.includes("查乌")) return { mapId: 300010420, label: "岩山洞穴深处" };
+    if (nm.includes("天鹰")) return { mapId: 240020101, label: "格瑞芬多森林" };
+    if (nm.includes("火焰龙") || nm.includes("喷火龙")) return { mapId: 240020401, label: "喷火龙栖息地" };
+    if (nm.includes("维克特")) return { mapId: 401051200, label: "维克特的工坊" };
+    if (nm.includes("特雷格罗")) return { mapId: 401052200, label: "特雷格罗的实验室" };
+    if (nm.includes("贝德罗斯")) return { mapId: 401053100, label: "贝德罗斯的办公室" };
+    return null;
+  }
+
+  // Common player nicknames/abbreviations & BOSS names so searches always match maps, safe zones & BOSS rooms
   function expandMapAliases(sn, mn, regLabel) {
     const src = `${sn || ""} ${mn || ""} ${regLabel || ""}`;
     const extra = [];
@@ -111,14 +154,33 @@
     if (src.includes("冰峰雪域")) extra.push("冰封雪域 雪域");
     if (src.includes("废弃都市")) extra.push("废都");
     if (src.includes("林中之城")) extra.push("林中 蚂蚁洞");
-    if (src.includes("时间神殿")) extra.push("品克缤 pb");
-    if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林")) extra.push("黑龙 暗黑龙王 神木");
+    if (src.includes("时间神殿") || src.includes("神的黄昏") || src.includes("忘却的黄昏")) extra.push("品克缤 pb");
+    if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林") || src.includes("暗黑龙王")) extra.push("黑龙 暗黑龙王 神木");
     if (src.includes("神木村") || src.includes("米纳尔森林")) extra.push("神木");
-    if (src.includes("玩具城") || src.includes("时间塔")) extra.push("玩具 闹钟");
+    if (src.includes("祭司之林")) extra.push("4转 四转 转职");
+    if (src.includes("格瑞芬多")) extra.push("天鹰 boss");
+    if (src.includes("喷火龙栖息地")) extra.push("火焰龙 boss");
+    if (src.includes("玩具城") || src.includes("时间塔")) extra.push("玩具 闹钟 帕普拉图斯");
+    if (src.includes("皮亚奴斯")) extra.push("鱼王 boss");
+    if (src.includes("扎昆")) extra.push("扎昆 boss");
     if (src.includes("地球防御本部")) extra.push("防御本部 司令室 本部");
-    if (src.includes("赫里希安") || src.includes("暴君城堡") || src.includes("万神殿")) extra.push("麦格纳斯 老麦");
+    if (src.includes("赫里希安") || src.includes("暴君") || src.includes("万神殿")) extra.push("麦格纳斯 老麦 boss");
     if (src.includes("武陵")) extra.push("桃园");
-    if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红")) extra.push("nlc 绯红");
+    if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红") || src.includes("大师之厅")) extra.push("nlc 绯红 五王");
+    if (src.includes("少林秘室") || src.includes("藏经阁")) extra.push("武林妖僧 妖僧 少林");
+    if (src.includes("拉瓦那") || src.includes("黄金寺院")) extra.push("拉瓦那 泰国 boss");
+    if (src.includes("轮机舱") || src.includes("幽灵船")) extra.push("幽灵船长 新加坡 boss");
+    if (src.includes("树精王") || src.includes("克雷塞尔")) extra.push("克雷塞尔 树精 boss");
+    if (src.includes("阴森世界")) extra.push("暴力熊 心疤狮王 熊狮 马来 boss");
+    if (src.includes("悪夢の果て") || src.includes("武器庫")) extra.push("女老板 大姐大 保镖 昭和 boss");
+    if (src.includes("天守閣最上階") || src.includes("楓城")) extra.push("天皇 蟾蜍天皇 枫叶城 枫城 boss");
+    if (src.includes("逆奥之城") || src.includes("卡姆那")) extra.push("未来东京 贝尔加莫特 都纳斯 尼贝隆 boss");
+    if (src.includes("女王藏身处")) extra.push("艾菲尼娅 艾琳 boss");
+    if (src.includes("岩山洞穴") || src.includes("洞穴深处")) extra.push("查乌 艾琳 boss");
+    if (src.includes("特里斯坦") || src.includes("寺院地下")) extra.push("蝙蝠魔 神殿 隐藏 安全区");
+    if (src.includes("自由市场")) extra.push("fm 市场 安全区");
+    if (src.includes("培训中心") || src.includes("图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) extra.push("转职 安全区");
+    if (src.includes("闹鬼宅邸")) extra.push("鬼屋 隐藏");
     if (src.includes("遗忘之谷") || src.includes("浅谷") || src.includes("深谷")) extra.push("浅谷 深谷 特色");
     return extra.length ? ` ${extra.join(" ")}` : "";
   }
@@ -1171,11 +1233,18 @@
 
       if (rows.length) {
         totalMatchedRows += rows.length;
+        const navDest = BOSS_GROUP_DEST_MAP[grp.key];
+        const navBtnHtml = navDest
+          ? `<button type="button" class="route-cta-btn" data-route-to="${navDest.mapId}" title="无需点位，直接导航前往 ${esc(navDest.label)}">🧭 导航去打 (${esc(navDest.label)})</button>`
+          : "";
         blocks.push(`
           <div class="boss-group-card" id="boss-grp-${esc(grp.key)}">
             <div class="boss-group-head">
               <h3 class="boss-group-title">${esc(grp.title)}</h3>
-              <span class="badge b-boss">${esc(grp.tag)} · ${rows.length}项</span>
+              <div class="boss-head-actions">
+                ${navBtnHtml}
+                <span class="badge b-boss">${esc(grp.tag)} · ${rows.length}项</span>
+              </div>
             </div>
             <div class="boss-table-wrap">
               <table class="boss-table">
@@ -2940,10 +3009,16 @@
         </div>
       `;
     } else {
+      const bossNav = getBossNavDestForMob(m);
       mapsHtml = `
         <div class="section-box">
-          <div class="sec-head"><div class="sec-title">🗺️ 刷怪出没地图</div></div>
-          <div style="font-size:12.5px;color:#64748b">该怪物未在野外常规地图固定刷新（通常为远征/副本召唤、BOSS 变身阶段或活动专属怪物）。</div>
+          <div class="sec-head">
+            <div class="sec-title">🗺️ ${bossNav ? "BOSS 所在房间导航" : "刷怪出没地图"}</div>
+            ${bossNav ? `<button type="button" class="route-cta-btn" data-route-to="${bossNav.mapId}">🧭 导航前往「${esc(bossNav.label)}」</button>` : ""}
+          </div>
+          <div style="font-size:12.5px;color:#64748b">${bossNav
+            ? `BOSS 房无需刷怪点位图，点击右上角即可直接规划全服传送门与跨区导航路线前往 <b>${esc(bossNav.label)}</b>。`
+            : `该怪物未在野外常规地图固定刷新（通常为远征/副本召唤、BOSS 变身阶段或活动专属怪物）。`}</div>
         </div>
       `;
     }
@@ -3447,6 +3522,8 @@
               isTown: Boolean(flags & 1),
               hasMobs: Boolean(flags & 2),
               isHub: Boolean(flags & 4),
+              isHidden: Boolean(flags & 8),
+              isBossRoom: Boolean(flags & 16),
               ck: ck != null ? ck : -1,
               mmIdx: mmIdx != null ? mmIdx : -1,
               _search: `${mn} ${sn} ${regCn}${expandMapAliases(sn, mn, regCn)}`.toLowerCase(),
@@ -3627,14 +3704,15 @@
       });
 
       for (const nd of mapMatches.slice(0, 36)) {
-        const ico = nd.isTown ? "🏙️" : "🗺️";
+        const ico = nd.isBossRoom ? "👑" : nd.isHidden ? "🔒" : nd.isTown ? "🏙️" : nd.hasMobs ? "⚔️" : "🛡️";
+        const typeSuffix = nd.isBossRoom ? " · BOSS房" : nd.isHidden ? " · 隐藏/安全区" : (!nd.hasMobs && !nd.isTown ? " · 安全区/过道" : "");
         rows.push(`
           <button type="button" class="route-opt" data-rpick="${which}" data-rmap="${nd.id}">
             <span class="route-opt-main">
               <span>${ico}</span>
               <span class="route-opt-name">${esc(nd.mn)}</span>
             </span>
-            <span class="route-opt-sub">${esc(nd.sn || nd.regCn)}</span>
+            <span class="route-opt-sub">${esc((nd.sn || nd.regCn) + typeSuffix)}</span>
           </button>
         `);
       }
@@ -3929,45 +4007,139 @@
     return null;
   }
 
-  async function drawActiveWorldMapCanvas() {
-    const canvas = $("#wmOverviewCanvas");
-    if (!canvas || !wmIndexData || !wmIndexData.maps) return;
-    const meta = wmIndexData.maps[activeWmIdx];
-    if (!meta) return;
-
-    const [wmKey, _wmTitle, wmW, wmH] = meta;
-    const isMaster = wmKey === "WorldMap";
+  function _getWmImgUrl(wmKey) {
     const rp = _rawPaths();
-    const imgUrl = (rp && rp.worldmaps)
+    return (rp && rp.worldmaps)
       ? `${rp.worldmaps}/${wmKey}.png`
       : `data/worldmaps/${wmKey}.webp`;
-    const img = await loadImageCached(imgUrl);
-    if (!canvas.isConnected || wmIndexData.maps[activeWmIdx]?.[0] !== wmKey) return;
+  }
 
-    const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(300, rect.width || 640);
-    const cssH = Math.max(220, rect.height || Math.round((cssW * wmH) / wmW));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
-
-    const ctx = canvas.getContext("2d");
+  function _drawFastWmPill(ctx, cx, cy, text, bgFill, strokeCol, textCol, fontPx, cssW, cssH) {
+    if (!text) return;
     ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = `800 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const padX = fontPx <= 10.5 ? 6 : 8;
+    const h = fontPx + 8;
+    const tw = ctx.measureText(text).width;
+    const w = Math.ceil(tw + padX * 2);
+    const x = Math.max(4, Math.min(cssW - w - 4, Math.round(cx - w / 2)));
+    const y = Math.max(4, Math.min(cssH - h - 4, Math.round(cy - h / 2)));
+    const r = Math.min(7, h / 2);
 
-    // 1. Official in-game W-key WorldMap artwork
-    ctx.fillStyle = "#0b1222";
-    ctx.fillRect(0, 0, cssW, cssH);
-    if (img) {
-      ctx.drawImage(img, 0, 0, cssW, cssH);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
-      ctx.fillRect(0, 0, cssW, cssH);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fillStyle = bgFill;
+    ctx.fill();
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = textCol;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    ctx.restore();
+  }
+
+  const wmPrefetchedKeys = new Set();
+  function prefetchNeighborWorldMaps(wmIdx) {
+    if (!wmIndexData || !wmIndexData.maps) return;
+    const meta = wmIndexData.maps[wmIdx];
+    if (!meta) return;
+    const neighborIdxs = [];
+    if (meta[4] != null && meta[4] >= 0) neighborIdxs.push(meta[4]);
+    const links = (wmIndexData.links && wmIndexData.links[wmIdx]) || [];
+    for (const lk of links) {
+      if (lk[4] != null && !neighborIdxs.includes(lk[4])) neighborIdxs.push(lk[4]);
     }
+    const run = () => {
+      for (const nIdx of neighborIdxs) {
+        const nm = wmIndexData.maps[nIdx];
+        if (!nm || wmPrefetchedKeys.has(nm[0])) continue;
+        wmPrefetchedKeys.add(nm[0]);
+        loadImageCached(_getWmImgUrl(nm[0]));
+      }
+    };
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(run, { timeout: 1200 });
+    } else {
+      setTimeout(run, 180);
+    }
+  }
+
+  function updateWmBgImage(wmKey, forceRetry = false) {
+    const bgImg = $("#wmBgImg");
+    const statusEl = $("#wmImgStatus");
+    if (!bgImg) return;
+    const baseUrl = _getWmImgUrl(wmKey);
+    const reqUrl = forceRetry ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}t=${Date.now()}` : baseUrl;
+
+    if (!forceRetry && wmCurrentImgUrl === baseUrl && bgImg.complete && bgImg.naturalWidth > 0) {
+      bgImg.classList.remove("is-loading");
+      if (statusEl) statusEl.hidden = true;
+      return;
+    }
+
+    wmCurrentImgUrl = baseUrl;
+    bgImg.dataset.wmKey = wmKey;
+    bgImg.classList.add("is-loading");
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.textContent = "⏳ 正在加载游戏大地图背景...";
+    }
+
+    bgImg.onload = () => {
+      if (bgImg.dataset.wmKey !== wmKey) return;
+      bgImg.classList.remove("is-loading");
+      if (statusEl) statusEl.hidden = true;
+      prefetchNeighborWorldMaps(activeWmIdx);
+    };
+    bgImg.onerror = () => {
+      if (bgImg.dataset.wmKey !== wmKey) return;
+      bgImg.classList.remove("is-loading");
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.innerHTML = `<span>⚠️ 大地图背景暂未加载成功</span><button type="button" class="wm-img-retry-btn" data-wm-img-retry="${esc(wmKey)}">点击重试</button>`;
+      }
+    };
+    bgImg.src = reqUrl;
+    if (bgImg.complete && bgImg.naturalWidth > 0) {
+      bgImg.classList.remove("is-loading");
+      if (statusEl) statusEl.hidden = true;
+      prefetchNeighborWorldMaps(activeWmIdx);
+    }
+  }
+
+  function syncWmCanvasLayoutAndProject() {
+    const canvas = $("#wmOverviewCanvas");
+    const stage = $("#wmCanvasStage");
+    if (!canvas || !stage || !wmIndexData || !wmIndexData.maps) return false;
+    const meta = wmIndexData.maps[activeWmIdx];
+    if (!meta) return false;
+
+    const [_wmKey, _wmTitle, wmW, wmH] = meta;
+    const cssW = Math.max(300, stage.clientWidth || 640);
+    const cssH = Math.max(220, stage.clientHeight || Math.round((cssW * wmH) / wmW));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const needW = Math.round(cssW * dpr);
+    const needH = Math.round(cssH * dpr);
+
+    // Resize GPU backing store ONLY when actual CSS size changes (zero reallocation on hover!)
+    if (canvas.width !== needW || canvas.height !== needH) {
+      canvas.width = needW;
+      canvas.height = needH;
+    }
+    wmStageW = cssW;
+    wmStageH = cssH;
 
     const sx = cssW / wmW;
     const sy = cssH / wmH;
 
-    // Project drill-down links & clickable spots onto screen coords
     const rawLinks = (wmIndexData.links && wmIndexData.links[activeWmIdx]) || [];
     wmRenderedLinks = rawLinks.map(([lx, ly, lw, lh, targetIdx, label]) => ({
       x: lx * sx, y: ly * sy, w: lw * sx, h: lh * sy,
@@ -3976,9 +4148,10 @@
     }));
 
     const routePtsRaw = wmRoutePointsByIdx.get(activeWmIdx) || [];
-    const routePts = routePtsRaw.map((p) => ({ ...p, x: p.px * sx, y: p.py * sy }));
+    wmProjectedRoute = routePtsRaw.map((p) => ({ ...p, x: p.px * sx, y: p.py * sy }));
     const routePosMap = new Map();
-    for (const rpPt of routePts) {
+    for (let i = 0; i < wmProjectedRoute.length; i++) {
+      const rpPt = wmProjectedRoute[i];
       routePosMap.set(`${rpPt.px},${rpPt.py}`, rpPt);
     }
 
@@ -3987,6 +4160,14 @@
       const px = sp[0], py = sp[1], spType = sp[2], mids = sp[3] || [], title = sp[4] || "";
       const drillLink = _findDrillLinkForSpot(px, py, rawLinks);
       const routeStop = routePosMap.get(`${px},${py}`) || null;
+      let hasMobs = false;
+      let hasBossRoom = false;
+      for (let j = 0; j < mids.length; j++) {
+        const nd = navNodes.get(mids[j]);
+        if (!nd) continue;
+        if (nd.hasMobs) hasMobs = true;
+        if (nd.isBossRoom) hasBossRoom = true;
+      }
       return {
         px, py,
         x: px * sx,
@@ -3996,10 +4177,34 @@
         title,
         drillLink,
         routeStop,
+        hasMobs,
+        hasBossRoom,
       };
     });
+    return true;
+  }
 
-    // 2. Highlight hovered MapLink drill-down region (when cursor is on region background, not a specific spot)
+  function drawWmOverlayNow() {
+    const canvas = $("#wmOverviewCanvas");
+    if (!canvas || !wmIndexData || !wmIndexData.maps) return;
+    const meta = wmIndexData.maps[activeWmIdx];
+    if (!meta) return;
+
+    const wmKey = meta[0];
+    const wmW = meta[2];
+    const wmH = meta[3];
+    const isMaster = wmKey === "WorldMap";
+    const cssW = wmStageW;
+    const cssH = wmStageH;
+    const dpr = canvas.width / Math.max(1, cssW);
+
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Transparent vector overlay over hardware-accelerated #wmBgImg (no drawImage, <0.25ms per frame!)
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    // 1. Highlight hovered MapLink drill-down region
     if (wmHoveredLink && !wmHoveredSpot) {
       const lk = wmHoveredLink;
       ctx.save();
@@ -4011,7 +4216,7 @@
       ctx.strokeRect(lk.x, lk.y, lk.w, lk.h);
       ctx.setLineDash([]);
       ctx.restore();
-      _drawFloatingPill(
+      _drawFastWmPill(
         ctx,
         lk.x + lk.w / 2,
         Math.max(18, lk.y + 16),
@@ -4025,22 +4230,17 @@
       );
     }
 
-    // 3. Draw ALL clickable map spots so players can pick Start/End anywhere on the WorldMap!
+    // 2. Draw ALL clickable spots (towns / safe zones / hidden areas / hunting fields / BOSS rooms)
+    const routePts = wmProjectedRoute;
     const hasRouteOnThisWm = routePts.length >= 2;
     for (let i = 0; i < wmRenderedSpots.length; i++) {
       const sp = wmRenderedSpots[i];
       const isTown = sp.type === 0 || sp.type === 3;
       const isHovered = wmHoveredSpot && wmHoveredSpot.px === sp.px && wmHoveredSpot.py === sp.py;
-      const hasMobs = sp.mids.some((m) => {
-        const nd = navNodes.get(m);
-        return nd && nd.hasMobs;
-      });
-
-      ctx.save();
-      ctx.globalAlpha = isHovered ? 1 : (hasRouteOnThisWm ? 0.65 : 0.92);
       const r = isHovered ? (isTown ? 7.2 : 6.0) : (isTown ? 5.6 : 4.2);
 
-      // Subtle glow for towns or hovered spots
+      ctx.globalAlpha = isHovered ? 1 : (hasRouteOnThisWm ? 0.65 : 0.92);
+
       if (isHovered) {
         ctx.fillStyle = "rgba(253, 224, 71, 0.38)";
         ctx.beginPath();
@@ -4053,8 +4253,7 @@
         ctx.fill();
       }
 
-      // Outer dark casing
-      ctx.fillStyle = isTown ? "#0284c7" : (hasMobs ? "#f59e0b" : "#e2e8f0");
+      ctx.fillStyle = sp.hasBossRoom ? "#a855f7" : (isTown ? "#0284c7" : (sp.hasMobs ? "#f59e0b" : "#e2e8f0"));
       ctx.strokeStyle = isHovered ? "#fde047" : (isTown ? "#ffffff" : "#0f172a");
       ctx.lineWidth = isHovered ? 2.4 : (isTown ? 2.0 : 1.7);
       ctx.beginPath();
@@ -4062,17 +4261,16 @@
       ctx.fill();
       ctx.stroke();
 
-      // Inner bright pinpoint for crisp game-dot aesthetic
       if (isTown) {
         ctx.fillStyle = "#e0f2fe";
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, 2.0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
 
-    // 4. Active Route polyline segments + arrowheads + intermediate waypoints
+    // 3. Active Route polyline segments + arrowheads + intermediate waypoints
     if (hasRouteOnThisWm) {
       for (let i = 0; i < routePts.length - 1; i++) {
         const a = routePts[i], b = routePts[i + 1];
@@ -4102,7 +4300,6 @@
 
       for (let i = 1; i < routePts.length - 1; i++) {
         const p = routePts[i];
-        ctx.save();
         ctx.fillStyle = "#facc15";
         ctx.strokeStyle = "#0f172a";
         ctx.lineWidth = 2.2;
@@ -4110,11 +4307,10 @@
         ctx.arc(p.x, p.y, 5.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.restore();
       }
     }
 
-    // 5. Start (Green) & End (Rose-Red) Beacons (both when full route exists AND when picking endpoints individually!)
+    // 4. Start (Green) & End (Rose-Red) Beacons
     let startPin = null;
     let endPin = null;
     if (routePts.length >= 1) {
@@ -4125,6 +4321,8 @@
         endPin = { x: last.x, y: last.y, tag: last.isDest ? `终 · ${last.name}` : `出 · ${last.name}` };
       }
     } else {
+      const sx = cssW / wmW;
+      const sy = cssH / wmH;
       const sPos = _getSingleEndpointPosOnWm(state.routeFromId, activeWmIdx);
       const ePos = _getSingleEndpointPosOnWm(state.routeToId, activeWmIdx);
       if (sPos) {
@@ -4139,30 +4337,26 @@
 
     const closeEnds = Boolean(startPin && endPin && Math.hypot(startPin.x - endPin.x, startPin.y - endPin.y) < 110);
     if (startPin) {
-      ctx.save();
       ctx.fillStyle = "rgba(16, 185, 129, 0.35)";
       ctx.beginPath(); ctx.arc(startPin.x, startPin.y, 13, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#10b981";
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(startPin.x, startPin.y, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      _drawFloatingPill(ctx, startPin.x, closeEnds ? startPin.y + 21 : startPin.y - 21, startPin.tag, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", 11.5, cssW, cssH);
+      _drawFastWmPill(ctx, startPin.x, closeEnds ? startPin.y + 21 : startPin.y - 21, startPin.tag, "rgba(6, 78, 59, 0.94)", "#34d399", "#ecfdf5", 11.5, cssW, cssH);
     }
 
     if (endPin) {
-      ctx.save();
       ctx.fillStyle = "rgba(244, 63, 94, 0.38)";
       ctx.beginPath(); ctx.arc(endPin.x, endPin.y, 14, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#f43f5e";
       ctx.strokeStyle = "#fef08a";
       ctx.lineWidth = 2.6;
       ctx.beginPath(); ctx.arc(endPin.x, endPin.y, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
-      _drawFloatingPill(ctx, endPin.x, endPin.y - 22, endPin.tag, "rgba(159, 18, 57, 0.95)", "#fda4af", "#fff1f2", 11.5, cssW, cssH);
+      _drawFastWmPill(ctx, endPin.x, endPin.y - 22, endPin.tag, "rgba(159, 18, 57, 0.95)", "#fda4af", "#fff1f2", 11.5, cssW, cssH);
     }
 
-    // 6. Hovered Spot Crisp Tooltip on very top (avoid overlapping Start/End pill right above the same dot)
+    // 5. Hovered Spot Crisp Tooltip on very top
     if (wmHoveredSpot) {
       const sp = wmHoveredSpot;
       const nm = _spotDisplayName(sp);
@@ -4174,7 +4368,7 @@
         ? "点此选择"
         : (state.routePickTarget === "from" ? "点击设起点" : "点击设终点");
       const pillY = (isAlreadyEndOrStart || sp.y < 36) ? sp.y + 24 : sp.y - 24;
-      _drawFloatingPill(
+      _drawFastWmPill(
         ctx,
         sp.x,
         pillY,
@@ -4189,6 +4383,24 @@
     }
 
     ctx.restore();
+  }
+
+  function scheduleWmRedraw() {
+    if (wmRafId) return;
+    wmRafId = window.requestAnimationFrame(() => {
+      wmRafId = 0;
+      drawWmOverlayNow();
+    });
+  }
+
+  function drawActiveWorldMapCanvas() {
+    if (!wmIndexData || !wmIndexData.maps) return;
+    const meta = wmIndexData.maps[activeWmIdx];
+    if (!meta) return;
+    updateWmBgImage(meta[0], false);
+    if (syncWmCanvasLayoutAndProject()) {
+      drawWmOverlayNow();
+    }
   }
 
   function _hitTestWmSpot(mx, my, radius = 16) {
@@ -4263,13 +4475,14 @@
       if (!nd) return "";
       const isFrom = state.routeFromId === mid;
       const isTo = state.routeToId === mid;
-      const ico = nd.isTown ? "🏙️" : (nd.hasMobs ? "⚔️" : "🗺️");
+      const ico = nd.isBossRoom ? "👑" : nd.isHidden ? "🔒" : nd.isTown ? "🏙️" : (nd.hasMobs ? "⚔️" : "🛡️");
+      const typeTag = nd.isBossRoom ? " · BOSS房" : nd.isHidden ? " · 隐藏/安全区" : (!nd.hasMobs && !nd.isTown ? " · 安全区/过道" : "");
       const statusTag = isFrom ? " · 当前起点" : isTo ? " · 当前终点" : "";
       return `
         <div class="wm-pop-row${isFrom ? " is-from" : isTo ? " is-to" : ""}">
           <div class="wm-pop-map-info">
             <div class="wm-pop-map-nm">${ico} ${esc(nd.mn)}</div>
-            <div class="wm-pop-map-sn">${esc((nd.sn && nd.sn !== nd.mn ? nd.sn : nd.regCn) + statusTag)}</div>
+            <div class="wm-pop-map-sn">${esc((nd.sn && nd.sn !== nd.mn ? nd.sn : nd.regCn) + typeTag + statusTag)}</div>
           </div>
           <div class="wm-pop-btns">
             <button type="button" class="wm-pop-set-btn start" data-wm-pick="from" data-wm-map="${mid}">设起点</button>
@@ -4330,9 +4543,9 @@
     }
 
     canvas.addEventListener("mousemove", (e) => {
-      const r = canvas.getBoundingClientRect();
-      const mx = e.clientX - r.left;
-      const my = e.clientY - r.top;
+      // Zero-reflow coordinates via offsetX/offsetY (no getBoundingClientRect on mousemove!)
+      const mx = e.offsetX;
+      const my = e.offsetY;
       const hitSpot = _hitTestWmSpot(mx, my, 16);
       const hitLink = hitSpot ? null : _hitTestWmLink(mx, my);
 
@@ -4347,7 +4560,7 @@
         wmHoveredSpot = hitSpot;
         wmHoveredLink = hitLink;
         canvas.style.cursor = (hitSpot || hitLink) ? "pointer" : "default";
-        drawActiveWorldMapCanvas();
+        scheduleWmRedraw();
         if (hitSpot) {
           const nm = _spotDisplayName(hitSpot);
           const role = state.routePickTarget === "from" ? "起点" : "终点";
@@ -4368,15 +4581,14 @@
       if (wmHoveredSpot || wmHoveredLink) {
         wmHoveredSpot = null;
         wmHoveredLink = null;
-        drawActiveWorldMapCanvas();
+        scheduleWmRedraw();
         updateWmIdleHoverTip();
       }
     });
 
     canvas.addEventListener("click", (e) => {
-      const r = canvas.getBoundingClientRect();
-      const mx = e.clientX - r.left;
-      const my = e.clientY - r.top;
+      const mx = e.offsetX;
+      const my = e.offsetY;
       const hitSpot = _hitTestWmSpot(mx, my, 20);
       if (hitSpot) {
         if (hitSpot.mids.length === 1 && !hitSpot.drillLink && !hitSpot.routeStop) {
@@ -5199,6 +5411,13 @@
         if (idx >= 0 && idx < activeRouteStops.length) {
           openRouteMapModal(idx);
         }
+        return;
+      }
+
+      // Retry loading WorldMap background image if network hiccupped
+      const wmRetryBtn = e.target.closest("[data-wm-img-retry]");
+      if (wmRetryBtn) {
+        updateWmBgImage(wmRetryBtn.dataset.wmImgRetry, true);
         return;
       }
 

@@ -9,16 +9,16 @@
   <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>MapleSchool 刷怪·图鉴·任务攻略</title>
-  <link rel="preload" href="./data/index.json?v=20261230235830" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="./data/index.json?v=20261231002235" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./data/atlas/mob_00.webp" as="image" type="image/webp" />
   <script>
-    window.__ATLAS_VER__ = "20261230235830";
-    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261230235830").then(function (r) {
+    window.__ATLAS_VER__ = "20261231002235";
+    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261231002235").then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " 加载 data/index.json 失败");
       return r.json();
     });
   </script>
-  <link rel="stylesheet" href="./style.css?v=20261230235830" />
+  <link rel="stylesheet" href="./style.css?v=20261231002235" />
 </head>
 <body>
   <!-- Hero Header -->
@@ -329,8 +329,8 @@
     <!-- TAB 5: Inter-Region & Map Route Planner -->
     <section class="view" id="view-route" hidden>
       <div class="view-banner theme-route">
-        <span class="vb-title">🧭 全服地图导航 & 大地图选点指引</span>
-        <span class="vb-desc">支持<b>输入框搜索</b>或直接在下方游戏 <b>W 键大地图</b> 上点击任意点位设<b>起点/终点</b>，自动画线总览并展示每一步<b>进/出传送门与乘车点位图</b>。</span>
+        <span class="vb-title">🧭 全服全图导航 & 游戏 W 键大地图选点</span>
+        <span class="vb-desc">覆盖全服<b>城镇 / 安全区（自由市场·转职殿堂）/ 隐藏区域 / 野外地图 / BOSS 房</b>，可直接在大地图点击任意点位设起点或终点，自动画线并展示每步传送门与乘车指引。</span>
       </div>
 
       <div class="route-planner-card">
@@ -389,6 +389,9 @@
           <div class="wm-ov-tabs" id="wmRouteTabs"></div>
         </div>
         <div class="wm-canvas-stage" id="wmCanvasStage">
+          <img id="wmBgImg" class="wm-bg-img" alt="游戏世界大地图" decoding="async" draggable="false" />
+          <div class="wm-bg-veil" aria-hidden="true"></div>
+          <div class="wm-img-status" id="wmImgStatus" hidden></div>
           <canvas id="wmOverviewCanvas"></canvas>
           <div class="wm-spot-popover" id="wmSpotPopover" hidden></div>
         </div>
@@ -594,6 +597,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261230235830" defer></script>
+  <script src="./app.js?v=20261231002235" defer></script>
 </body>
 </html>
