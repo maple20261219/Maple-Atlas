@@ -98,6 +98,10 @@
   let wmProjectedRoute = [];
   let wmStageW = 640;
   let wmStageH = 470;
+  let wmZoom = 1;
+  let wmPanX = 0;
+  let wmPanY = 0;
+  let wmDragMoved = false;
   let wmCurrentImgUrl = "";
   let wmRafId = 0;
   let wmHoveredSpot = null;
@@ -3774,10 +3778,119 @@
 
   function closeWmSpotPopover() {
     const pop = $("#wmSpotPopover");
+    const mask = $("#wmSheetMask");
     if (pop) {
       pop.hidden = true;
       pop.innerHTML = "";
     }
+    if (mask) mask.hidden = true;
+  }
+
+  function applyWmZoomTransform() {
+    const layer = $("#wmZoomLayer");
+    const stage = $("#wmCanvasStage");
+    const resetBtn = $("#wmZoomResetBtn");
+    wmZoom = Math.max(1, Math.min(3.2, wmZoom));
+    if (wmZoom <= 1.01) {
+      wmZoom = 1;
+      wmPanX = 0;
+      wmPanY = 0;
+    } else {
+      const minX = wmStageW * (1 - wmZoom);
+      const minY = wmStageH * (1 - wmZoom);
+      wmPanX = Math.min(0, Math.max(minX, wmPanX));
+      wmPanY = Math.min(0, Math.max(minY, wmPanY));
+    }
+    if (layer) {
+      layer.style.transform = wmZoom === 1
+        ? "translate3d(0, 0, 0) scale(1)"
+        : `translate3d(${wmPanX.toFixed(1)}px, ${wmPanY.toFixed(1)}px, 0) scale(${wmZoom.toFixed(3)})`;
+    }
+    if (stage) stage.classList.toggle("is-zoomed", wmZoom > 1);
+    if (resetBtn) {
+      resetBtn.hidden = wmZoom <= 1;
+      if (wmZoom > 1) resetBtn.textContent = `${Math.round(wmZoom * 100)}% 复原`;
+    }
+  }
+
+  function zoomWmAt(factor, focalX = null, focalY = null) {
+    const oldZ = wmZoom;
+    const newZ = Math.max(1, Math.min(3.2, oldZ * factor));
+    const cx = focalX != null ? focalX : wmStageW / 2;
+    const cy = focalY != null ? focalY : wmStageH / 2;
+    wmPanX = cx - (cx - wmPanX) * (newZ / oldZ);
+    wmPanY = cy - (cy - wmPanY) * (newZ / oldZ);
+    wmZoom = newZ;
+    applyWmZoomTransform();
+  }
+
+  function resetWmZoom() {
+    wmZoom = 1;
+    wmPanX = 0;
+    wmPanY = 0;
+    applyWmZoomTransform();
+  }
+
+  function renderWmSidePanel() {
+    const listEl = $("#wmSideSpotList");
+    const titleEl = $("#wmSideTitle");
+    const filterIn = $("#wmSpotFilterInput");
+    if (!listEl || !wmIndexData || !wmIndexData.maps) return;
+    const meta = wmIndexData.maps[activeWmIdx];
+    const q = (filterIn ? filterIn.value : "").trim().toLowerCase();
+
+    // Collect deduplicated navigable maps present on this WorldMap (preserving spot coordinate mapping)
+    const entries = [];
+    const seen = new Set();
+    for (let i = 0; i < wmRenderedSpots.length; i++) {
+      const sp = wmRenderedSpots[i];
+      for (let j = 0; j < sp.mids.length; j++) {
+        const mid = sp.mids[j];
+        if (seen.has(mid)) continue;
+        const nd = navNodes.get(mid);
+        if (!nd) continue;
+        seen.add(mid);
+        if (q && !matchesSearchQuery(nd._search, q)) continue;
+        entries.push({ nd, spIdx: i });
+      }
+    }
+
+    if (titleEl) {
+      titleEl.innerHTML = `<span>📍 ${esc(meta ? meta[1] : "本图点位")}</span><span style="color:#94a3b8;font-size:11px">${entries.length} 图</span>`;
+    }
+
+    if (!entries.length) {
+      listEl.innerHTML = `<div class="wm-side-empty">${q ? "未筛选到匹配地图" : "当前大地图暂无直达点位"}</div>`;
+      return;
+    }
+
+    // Also include drill-down sub-regions at the top when not filtering
+    const drillRows = (!q && wmRenderedLinks.length)
+      ? wmRenderedLinks.map((lk) => `
+          <button type="button" class="wm-pop-drill-btn" data-wm-goto="${lk.targetIdx}">🔍 进入「${esc(lk.label)}」细化大地图 →</button>
+        `).join("")
+      : "";
+
+    const mapRows = entries.map(({ nd, spIdx }) => {
+      const isFrom = state.routeFromId === nd.id;
+      const isTo = state.routeToId === nd.id;
+      const ico = nd.isBossRoom ? "👑" : nd.isHidden ? "🔒" : nd.isTown ? "🏙️" : (nd.hasMobs ? "⚔️" : "🛡️");
+      const sub = (nd.sn && nd.sn !== nd.mn ? nd.sn : nd.regCn) + (isFrom ? " · 起点" : isTo ? " · 终点" : "");
+      return `
+        <div class="wm-side-row${isFrom ? " is-from" : isTo ? " is-to" : ""}" data-wm-side-spot="${spIdx}" data-wm-side-map="${nd.id}">
+          <div class="wm-side-info">
+            <div class="wm-side-nm">${ico} ${esc(nd.mn)}</div>
+            <div class="wm-side-sn">${esc(sub)}</div>
+          </div>
+          <div class="wm-side-btns">
+            <button type="button" class="wm-pop-set-btn start" data-wm-pick="from" data-wm-map="${nd.id}">起</button>
+            <button type="button" class="wm-pop-set-btn end" data-wm-pick="to" data-wm-map="${nd.id}">终</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.innerHTML = `${drillRows ? `<div style="display:flex;flex-direction:column;gap:4px;margin-bottom:5px">${drillRows}</div>` : ""}${mapRows}`;
   }
 
   function populateWmRegionSelect() {
@@ -4399,7 +4512,9 @@
     if (!meta) return;
     updateWmBgImage(meta[0], false);
     if (syncWmCanvasLayoutAndProject()) {
+      applyWmZoomTransform();
       drawWmOverlayNow();
+      renderWmSidePanel();
     }
   }
 
@@ -4456,21 +4571,40 @@
     updateWmIdleHoverTip(`✅ 已在大地图将「${nd.mn}」设为${roleTxt}${nextHint}`);
   }
 
-  function openWmSpotPopover(spot) {
+  function openWmSpotPopover(spot, extraNearbySpots = null) {
     const pop = $("#wmSpotPopover");
+    const mask = $("#wmSheetMask");
     const stage = $("#wmCanvasStage");
     if (!pop || !stage) return;
 
-    const title = _spotDisplayName(spot);
+    const isMobileSheet = window.innerWidth < 720;
+    const spotList = (extraNearbySpots && extraNearbySpots.length > 1) ? extraNearbySpots : [spot];
+    const isNearbyDisambig = spotList.length > 1;
+    const title = isNearbyDisambig
+      ? `附近 ${spotList.length} 处可选点位`
+      : _spotDisplayName(spot);
+
     const actions = [];
-    if (spot.drillLink) {
-      actions.push(`<button type="button" class="wm-pop-drill-btn" data-wm-goto="${spot.drillLink.targetIdx}">🔍 进入「${esc(spot.drillLink.label)}」细化大地图选点 →</button>`);
+    const seenDrill = new Set();
+    for (const sp of spotList) {
+      if (sp.drillLink && !seenDrill.has(sp.drillLink.targetIdx)) {
+        seenDrill.add(sp.drillLink.targetIdx);
+        actions.push(`<button type="button" class="wm-pop-drill-btn" data-wm-goto="${sp.drillLink.targetIdx}">🔍 进入「${esc(sp.drillLink.label)}」细化大地图选点 →</button>`);
+      }
     }
-    if (spot.routeStop) {
+    if (!isNearbyDisambig && spot.routeStop) {
       actions.push(`<button type="button" class="wm-pop-jump-btn" data-wm-scroll-step="${spot.routeStop.stopIdx}">📍 跳到下方第 ${spot.routeStop.stopIdx + 1} 步传送门图</button>`);
     }
 
-    const rowsHtml = (spot.mids || []).map((mid) => {
+    const mergedMids = [];
+    const seenM = new Set();
+    for (const sp of spotList) {
+      for (const m of sp.mids || []) {
+        if (!seenM.has(m)) { seenM.add(m); mergedMids.push(m); }
+      }
+    }
+
+    const rowsHtml = mergedMids.map((mid) => {
       const nd = navNodes.get(mid);
       if (!nd) return "";
       const isFrom = state.routeFromId === mid;
@@ -4494,26 +4628,31 @@
 
     pop.innerHTML = `
       <div class="wm-pop-head">
-        <div class="wm-pop-title">📍 ${esc(title)}${spot.mids.length > 1 ? ` · 共 ${spot.mids.length} 图` : ""}</div>
+        <div class="wm-pop-title">📍 ${esc(title)}${!isNearbyDisambig && mergedMids.length > 1 ? ` · 共 ${mergedMids.length} 图` : ""}</div>
         <button type="button" class="wm-pop-close" data-wm-pop-close aria-label="关闭选点弹窗">×</button>
       </div>
       ${actions.length ? `<div class="wm-pop-actions">${actions.join("")}</div>` : ""}
       <div class="wm-pop-list">${rowsHtml}</div>
     `;
     pop.hidden = false;
+    if (mask) mask.hidden = !isMobileSheet;
 
-    // Smart anchor positioning clamped neatly inside #wmCanvasStage
-    const stW = stage.clientWidth || 640;
-    const stH = stage.clientHeight || 470;
-    const pW = pop.offsetWidth || 280;
-    const pH = pop.offsetHeight || 180;
-    let left = spot.x + 16;
-    if (left + pW > stW - 8) left = spot.x - pW - 16;
-    left = Math.max(8, Math.min(stW - pW - 8, left));
-    let top = spot.y - pH / 2;
-    top = Math.max(8, Math.min(stH - pH - 8, top));
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+    if (!isMobileSheet) {
+      // Desktop floating popover anchored cleanly next to the zoomed screen coordinate of the spot
+      const stW = stage.clientWidth || 640;
+      const stH = stage.clientHeight || 470;
+      const pW = pop.offsetWidth || 280;
+      const pH = pop.offsetHeight || 180;
+      const screenX = spot.x * wmZoom + wmPanX;
+      const screenY = spot.y * wmZoom + wmPanY;
+      let left = screenX + 16;
+      if (left + pW > stW - 8) left = screenX - pW - 16;
+      left = Math.max(8, Math.min(stW - pW - 8, left));
+      let top = screenY - pH / 2;
+      top = Math.max(8, Math.min(stH - pH - 8, top));
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
   }
 
   function switchWorldMapTo(newIdx) {
@@ -4523,17 +4662,34 @@
     activeWmIdx = idx;
     wmHoveredSpot = null;
     wmHoveredLink = null;
+    resetWmZoom();
+    const filterIn = $("#wmSpotFilterInput");
+    if (filterIn) filterIn.value = "";
     closeWmSpotPopover();
     renderWmBrowserControls();
     drawActiveWorldMapCanvas();
     updateWmIdleHoverTip();
   }
 
+  function _clientToWmLogical(clientX, clientY) {
+    const stage = $("#wmCanvasStage");
+    if (!stage) return [0, 0];
+    const r = stage.getBoundingClientRect();
+    return [
+      (clientX - r.left - wmPanX) / wmZoom,
+      (clientY - r.top - wmPanY) / wmZoom,
+    ];
+  }
+
   function ensureWmCanvasEventsBound() {
     if (wmCanvasBound) return;
     const canvas = $("#wmOverviewCanvas");
+    const stage = $("#wmCanvasStage");
     const sel = $("#wmRegionSelect");
-    if (!canvas) return;
+    const filterIn = $("#wmSpotFilterInput");
+    const sideList = $("#wmSideSpotList");
+    const mask = $("#wmSheetMask");
+    if (!canvas || !stage) return;
     wmCanvasBound = true;
 
     if (sel) {
@@ -4542,11 +4698,100 @@
       });
     }
 
-    canvas.addEventListener("mousemove", (e) => {
-      // Zero-reflow coordinates via offsetX/offsetY (no getBoundingClientRect on mousemove!)
+    if (filterIn) {
+      filterIn.addEventListener("input", () => renderWmSidePanel());
+    }
+
+    if (mask) {
+      mask.addEventListener("click", () => closeWmSpotPopover());
+    }
+
+    // Desktop side-panel bidirectional hover highlight on left WorldMap!
+    if (sideList) {
+      sideList.addEventListener("pointerover", (e) => {
+        const row = e.target.closest("[data-wm-side-spot]");
+        if (!row) return;
+        const sp = wmRenderedSpots[Number(row.dataset.wmSideSpot)];
+        if (sp && sp !== wmHoveredSpot) {
+          wmHoveredSpot = sp;
+          wmHoveredLink = null;
+          scheduleWmRedraw();
+        }
+      });
+      sideList.addEventListener("pointerleave", () => {
+        if (wmHoveredSpot) {
+          wmHoveredSpot = null;
+          scheduleWmRedraw();
+        }
+      });
+    }
+
+    // Desktop pointer hover + drag-to-pan (when zoomed > 1x) + Mobile pinch-to-zoom!
+    const activePtrs = new Map();
+    let dragStart = null;
+    let pinchStart = null;
+    let lastPointerType = "mouse";
+
+    canvas.addEventListener("pointerdown", (e) => {
+      lastPointerType = e.pointerType || "mouse";
+      if (e.button !== 0 && lastPointerType === "mouse") return;
+      activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      wmDragMoved = false;
+
+      if (activePtrs.size === 2) {
+        const pts = Array.from(activePtrs.values());
+        const r = stage.getBoundingClientRect();
+        pinchStart = {
+          dist: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+          zoom: wmZoom,
+          cx: (pts[0].x + pts[1].x) / 2 - r.left,
+          cy: (pts[0].y + pts[1].y) / 2 - r.top,
+          panX: wmPanX,
+          panY: wmPanY,
+        };
+        dragStart = null;
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+      } else if (wmZoom > 1) {
+        dragStart = { x: e.clientX, y: e.clientY, panX: wmPanX, panY: wmPanY };
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      lastPointerType = e.pointerType || lastPointerType;
+      if (activePtrs.has(e.pointerId)) {
+        activePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (activePtrs.size === 2 && pinchStart) {
+        e.preventDefault();
+        const pts = Array.from(activePtrs.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const newZ = Math.max(1, Math.min(3.2, pinchStart.zoom * (dist / pinchStart.dist)));
+        wmPanX = pinchStart.cx - (pinchStart.cx - pinchStart.panX) * (newZ / pinchStart.zoom);
+        wmPanY = pinchStart.cy - (pinchStart.cy - pinchStart.panY) * (newZ / pinchStart.zoom);
+        wmZoom = newZ;
+        wmDragMoved = true;
+        applyWmZoomTransform();
+        return;
+      }
+
+      if (dragStart && wmZoom > 1) {
+        const dx = e.clientX - dragStart.x;
+        const dy = e.clientY - dragStart.y;
+        if (Math.hypot(dx, dy) > 4) wmDragMoved = true;
+        wmPanX = dragStart.panX + dx;
+        wmPanY = dragStart.panY + dy;
+        applyWmZoomTransform();
+        return;
+      }
+
+      // Mouse-only hover tooltip (skip redundant hover redraws on touch devices)
+      if (e.pointerType === "touch") return;
       const mx = e.offsetX;
       const my = e.offsetY;
-      const hitSpot = _hitTestWmSpot(mx, my, 16);
+      const hitRadius = 16 / Math.sqrt(wmZoom);
+      const hitSpot = _hitTestWmSpot(mx, my, hitRadius);
       const hitLink = hitSpot ? null : _hitTestWmLink(mx, my);
 
       const spotChanged = (hitSpot && wmHoveredSpot)
@@ -4559,7 +4804,7 @@
       if (spotChanged || linkChanged) {
         wmHoveredSpot = hitSpot;
         wmHoveredLink = hitLink;
-        canvas.style.cursor = (hitSpot || hitLink) ? "pointer" : "default";
+        canvas.style.cursor = (hitSpot || hitLink) ? "pointer" : (wmZoom > 1 ? "grab" : "default");
         scheduleWmRedraw();
         if (hitSpot) {
           const nm = _spotDisplayName(hitSpot);
@@ -4577,6 +4822,14 @@
       }
     });
 
+    const endPtr = (e) => {
+      activePtrs.delete(e.pointerId);
+      if (activePtrs.size < 2) pinchStart = null;
+      if (activePtrs.size === 0) dragStart = null;
+    };
+    canvas.addEventListener("pointerup", endPtr);
+    canvas.addEventListener("pointercancel", endPtr);
+
     canvas.addEventListener("mouseleave", () => {
       if (wmHoveredSpot || wmHoveredLink) {
         wmHoveredSpot = null;
@@ -4586,18 +4839,52 @@
       }
     });
 
+    // Ctrl+Wheel (or wheel when already zoomed) zooms smoothly around cursor
+    stage.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && wmZoom <= 1) return;
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomWmAt(e.deltaY < 0 ? 1.22 : 1 / 1.22, e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+
     canvas.addEventListener("click", (e) => {
-      const mx = e.offsetX;
-      const my = e.offsetY;
-      const hitSpot = _hitTestWmSpot(mx, my, 20);
-      if (hitSpot) {
-        if (hitSpot.mids.length === 1 && !hitSpot.drillLink && !hitSpot.routeStop) {
-          // Instant 1-click selection for single-map field dots!
-          _applyWorldMapPointPick(state.routePickTarget, hitSpot.mids[0], { keepWmView: true });
-        } else {
-          openWmSpotPopover(hitSpot);
-        }
+      if (wmDragMoved) {
+        wmDragMoved = false;
         return;
+      }
+      const isTouch = lastPointerType === "touch" || window.innerWidth < 720;
+      const [mx, my] = _clientToWmLogical(e.clientX, e.clientY);
+      const hitRadius = (isTouch ? 26 : 19) / Math.sqrt(wmZoom);
+
+      // On touch/small screens, collect all nearby dots under the finger to prevent fat-finger mis-taps!
+      if (isTouch) {
+        const nearby = [];
+        for (let i = 0; i < wmRenderedSpots.length; i++) {
+          const sp = wmRenderedSpots[i];
+          const d = Math.hypot(sp.x - mx, sp.y - my);
+          if (d < hitRadius) nearby.push({ sp, d });
+        }
+        if (nearby.length > 0) {
+          nearby.sort((a, b) => a.d - b.d);
+          const closest = nearby[0].sp;
+          const tightCluster = nearby.filter((it) => it.d <= Math.min(hitRadius, nearby[0].d + 14)).map((it) => it.sp);
+          if (tightCluster.length > 1 || closest.mids.length > 1 || closest.drillLink || closest.routeStop) {
+            openWmSpotPopover(closest, tightCluster);
+          } else {
+            _applyWorldMapPointPick(state.routePickTarget, closest.mids[0], { keepWmView: true });
+          }
+          return;
+        }
+      } else {
+        const hitSpot = _hitTestWmSpot(mx, my, hitRadius);
+        if (hitSpot) {
+          if (hitSpot.mids.length === 1 && !hitSpot.drillLink && !hitSpot.routeStop) {
+            _applyWorldMapPointPick(state.routePickTarget, hitSpot.mids[0], { keepWmView: true });
+          } else {
+            openWmSpotPopover(hitSpot);
+          }
+          return;
+        }
       }
 
       closeWmSpotPopover();
@@ -5414,6 +5701,23 @@
         return;
       }
 
+      // WorldMap zoom controls (+, -, reset)
+      const wmZoomBtn = e.target.closest("[data-wm-zoom]");
+      if (wmZoomBtn) {
+        const act = wmZoomBtn.dataset.wmZoom;
+        if (act === "in") zoomWmAt(1.45);
+        else if (act === "out") zoomWmAt(1 / 1.45);
+        else resetWmZoom();
+        return;
+      }
+
+      // Desktop side-panel row click (outside [起]/[终] buttons) sets active target
+      const sideRow = e.target.closest("[data-wm-side-map]");
+      if (sideRow && !e.target.closest("[data-wm-pick]")) {
+        _applyWorldMapPointPick(state.routePickTarget, Number(sideRow.dataset.wmSideMap), { keepWmView: true });
+        return;
+      }
+
       // Retry loading WorldMap background image if network hiccupped
       const wmRetryBtn = e.target.closest("[data-wm-img-retry]");
       if (wmRetryBtn) {
@@ -5837,6 +6141,34 @@
     };
     document.addEventListener("pointerenter", handleCardPrefetch, true);
     document.addEventListener("touchstart", handleCardPrefetch, { capture: true, passive: true });
+
+    // Mobile quick-hubs expand/collapse toggle & Back-to-Top button
+    const hubsExpBtn = $("#routeHubsExpandBtn");
+    if (hubsExpBtn) {
+      hubsExpBtn.addEventListener("click", () => {
+        const wrap = $("#routeQuickHubs");
+        const row = hubsExpBtn.closest(".route-hubs-row");
+        if (!wrap) return;
+        const expanded = wrap.classList.toggle("is-expanded");
+        if (row) row.classList.toggle("is-expanded", expanded);
+        hubsExpBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        hubsExpBtn.textContent = expanded ? "收起主城 ▴" : "全部主城 ▾";
+      });
+    }
+
+    const backTopBtn = $("#backToTopBtn");
+    if (backTopBtn) {
+      backTopBtn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+      let scrollTicking = false;
+      window.addEventListener("scroll", () => {
+        if (scrollTicking) return;
+        scrollTicking = true;
+        window.requestAnimationFrame(() => {
+          scrollTicking = false;
+          backTopBtn.hidden = window.scrollY < 420;
+        });
+      }, { passive: true });
+    }
 
     // ESC key & resize
     window.addEventListener("keydown", (e) => {

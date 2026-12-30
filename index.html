@@ -9,16 +9,16 @@
   <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>MapleSchool 刷怪·图鉴·任务攻略</title>
-  <link rel="preload" href="./data/index.json?v=20261231002235" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="./data/index.json?v=20261231003053" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./data/atlas/mob_00.webp" as="image" type="image/webp" />
   <script>
-    window.__ATLAS_VER__ = "20261231002235";
-    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261231002235").then(function (r) {
+    window.__ATLAS_VER__ = "20261231003053";
+    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20261231003053").then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " 加载 data/index.json 失败");
       return r.json();
     });
   </script>
-  <link rel="stylesheet" href="./style.css?v=20261231002235" />
+  <link rel="stylesheet" href="./style.css?v=20261231003053" />
 </head>
 <body>
   <!-- Hero Header -->
@@ -338,18 +338,18 @@
           <div class="route-field">
             <label class="route-label" for="routeFromInput"><span class="rf-dot start">起</span> 起点地图</label>
             <div class="route-combo">
-              <input type="search" id="routeFromInput" autocomplete="off" placeholder="输入起点地图/城镇（如：射手村 / 狮子王城 / 天空之城）" />
+              <input type="search" id="routeFromInput" autocomplete="off" placeholder="输入起点地图/城镇（如：射手村 / 狮子王城 / 自由市场）" />
               <button type="button" class="route-clear-btn" data-rclear="from" aria-label="清空起点">×</button>
               <div class="route-dropdown" id="routeFromDrop" hidden></div>
             </div>
           </div>
 
-          <button type="button" class="route-swap-btn" id="routeSwapBtn" title="互换起点与终点">⇄</button>
+          <button type="button" class="route-swap-btn" id="routeSwapBtn" title="互换起点与终点" aria-label="互换起点与终点">⇄</button>
 
           <div class="route-field">
             <label class="route-label" for="routeToInput"><span class="rf-dot end">终</span> 终点地图</label>
             <div class="route-combo">
-              <input type="search" id="routeToInput" autocomplete="off" placeholder="输入终点地图或城镇（如：高城墙2 / 被遗忘的龙之巢穴 / 蚂蚁广场）" />
+              <input type="search" id="routeToInput" autocomplete="off" placeholder="输入终点（城镇 / 安全区 / 隐藏区 / BOSS房 / 野外图）" />
               <button type="button" class="route-clear-btn" data-rclear="to" aria-label="清空终点">×</button>
               <div class="route-dropdown" id="routeToDrop" hidden></div>
             </div>
@@ -358,20 +358,23 @@
 
         <div class="route-toolbar">
           <div class="route-mode-group" id="routeModeGroup">
-            <button type="button" class="rm-btn active" data-rmode="fast">⚡ 最快推荐（含魔法种子/出租车/塔卷/小盒）</button>
-            <button type="button" class="rm-btn" data-rmode="regular">🚢 常规步行/坐船（免道具）</button>
+            <button type="button" class="rm-btn active" data-rmode="fast">⚡ 最快推荐<span class="rm-sub-txt">（含种子/出租车/塔卷）</span></button>
+            <button type="button" class="rm-btn" data-rmode="regular">🚢 常规步行/坐船<span class="rm-sub-txt">（免道具）</span></button>
           </div>
           <div class="route-pick-target">
-            <span>点主城/大地图填入：</span>
+            <span class="rt-lbl-txt">点击填入：</span>
             <button type="button" class="rt-btn" data-rtarget="from">🟢 起点</button>
             <button type="button" class="rt-btn active" data-rtarget="to">🔴 终点</button>
           </div>
         </div>
 
-        <div class="route-hubs-wrap" id="routeQuickHubs"></div>
+        <div class="route-hubs-row">
+          <div class="route-hubs-wrap" id="routeQuickHubs"></div>
+          <button type="button" class="hubs-expand-btn" id="routeHubsExpandBtn" aria-expanded="false">全部主城 ▾</button>
+        </div>
       </div>
 
-      <!-- Unified Interactive 'W' Key WorldMap Point-Picker & Route Overview -->
+      <!-- Unified Interactive 'W' Key WorldMap Point-Picker & Route Overview (Desktop Split Cockpit + Mobile Touch Sheet) -->
       <div class="wm-overview-card wm-picker-card" id="wmPickerCard" hidden>
         <div class="wm-ov-head">
           <div class="wm-ov-title">🗺️ 游戏 W 键大地图选点 & 路线总览</div>
@@ -388,23 +391,42 @@
           </div>
           <div class="wm-ov-tabs" id="wmRouteTabs"></div>
         </div>
-        <div class="wm-canvas-stage" id="wmCanvasStage">
-          <img id="wmBgImg" class="wm-bg-img" alt="游戏世界大地图" decoding="async" draggable="false" />
-          <div class="wm-bg-veil" aria-hidden="true"></div>
-          <div class="wm-img-status" id="wmImgStatus" hidden></div>
-          <canvas id="wmOverviewCanvas"></canvas>
-          <div class="wm-spot-popover" id="wmSpotPopover" hidden></div>
+        <div class="wm-cockpit-body">
+          <div class="wm-stage-col">
+            <div class="wm-canvas-stage" id="wmCanvasStage">
+              <div class="wm-zoom-layer" id="wmZoomLayer">
+                <img id="wmBgImg" class="wm-bg-img" alt="游戏世界大地图" decoding="async" draggable="false" />
+                <div class="wm-bg-veil" aria-hidden="true"></div>
+                <canvas id="wmOverviewCanvas"></canvas>
+              </div>
+              <div class="wm-zoom-tools" aria-label="大地图缩放控制">
+                <button type="button" class="wm-zbtn" data-wm-zoom="in" title="放大地图方便精准选点">＋</button>
+                <button type="button" class="wm-zbtn" data-wm-zoom="out" title="缩小地图">－</button>
+                <button type="button" class="wm-zbtn wm-zbtn-reset" data-wm-zoom="reset" id="wmZoomResetBtn" hidden>复原</button>
+              </div>
+              <div class="wm-img-status" id="wmImgStatus" hidden></div>
+              <div class="wm-sheet-mask" id="wmSheetMask" hidden></div>
+              <div class="wm-spot-popover" id="wmSpotPopover" hidden></div>
+            </div>
+          </div>
+          <aside class="wm-side-panel" id="wmSidePanel" aria-label="当前大地图点位目录">
+            <div class="wm-side-head">
+              <div class="wm-side-title" id="wmSideTitle">📍 本图点位目录</div>
+              <input type="search" id="wmSpotFilterInput" class="wm-side-search" autocomplete="off" placeholder="筛选本图地图/BOSS/安全区..." />
+            </div>
+            <div class="wm-side-list" id="wmSideSpotList"></div>
+          </aside>
         </div>
         <div class="wm-ov-foot">
           <div class="wm-ov-legend">
-            <span>🔵 城镇/主城</span>
-            <span>⚪ 野外刷怪点</span>
+            <span>🔵 城镇</span>
+            <span>🟠 野外</span>
+            <span>🟣 BOSS房</span>
             <span>🟢 起点</span>
             <span>🔴 终点</span>
-            <span>🟠 步行路线</span>
             <span>💠 跨区航线</span>
           </div>
-          <span id="wmHoverTip">点击大地图上任意圆点可设为起点或终点；点击区域可钻取细化地图（右键返回上级）</span>
+          <span id="wmHoverTip">点击圆点设为起点/终点；点区域可进细化大地图（支持缩放 / 右键返回上级）</span>
         </div>
       </div>
 
@@ -426,6 +448,7 @@
           </div>
         </div>
         <div class="geo-active-strip" id="geoActiveStrip" hidden></div>
+        <div class="geo-mobile-swipe-hint">👆 左右滑动可浏览完整跨大区星图，点击主城快速填入导航</div>
         <div class="tm-svg-wrap geo-dark-wrap" id="geoTransitSvgWrap"></div>
         <div class="tm-tips-grid">
           <div class="tm-tip-box">
@@ -530,6 +553,9 @@
     </section>
   </main>
 
+  <!-- Floating Back-to-Top Button (Desktop + Mobile ergonomic) -->
+  <button type="button" class="back-top-btn" id="backToTopBtn" aria-label="返回顶部" title="返回顶部" hidden>↑</button>
+
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-nav" id="mobileTabs" aria-label="移动端底部导航">
     <button type="button" class="mnav-btn active" data-tab="maps">
@@ -597,6 +623,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261231002235" defer></script>
+  <script src="./app.js?v=20261231003053" defer></script>
 </body>
 </html>
