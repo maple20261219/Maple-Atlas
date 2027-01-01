@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102011048";
+const CACHE_NAME = "maple-atlas-20270102015006";
 const CORE_SHELL = [
   "./favicon.svg",
   "./data/atlas/mob_00.webp",
@@ -29,6 +29,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Never serve cached or pollute cache for explicit cache-busting retry requests (?t=...)
+  if (url.searchParams.has("t")) return;
 
   const p = url.pathname;
   const isHeavyStatic =
@@ -65,7 +67,7 @@ self.addEventListener("fetch", (event) => {
           }
           return netRes;
         })
-        .catch(() => cache.match(req))
+        .catch(() => cache.match(req).then((cached) => cached || Response.error()))
     )
   );
 });

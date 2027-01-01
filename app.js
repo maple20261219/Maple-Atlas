@@ -16,10 +16,14 @@
   const CAT_LABELS = {
     normal: { text: "常规野外", cls: "b-cat-normal" },
     hidden: { text: "隐藏/迷你地城", cls: "b-cat-hidden" },
-    custom: { text: "✨ 私服特色", cls: "b-cat-custom" },
+    custom: { text: "✨ 特色地图", cls: "b-cat-custom" },
     boss: { text: "👑 BOSS图", cls: "b-cat-boss" },
     event: { text: "副本/活动", cls: "b-cat-event" },
   };
+
+  const BUILD_VER_QS = (window.__ATLAS_VER__ && !String(window.__ATLAS_VER__).includes("__BUILD"))
+    ? `?v=${encodeURIComponent(window.__ATLAS_VER__)}`
+    : "";
 
   const MOB_SKILL_META = {
     100: { name: "物攻提升", danger: false },
@@ -46,12 +50,16 @@
     131: { name: "毒雾区域", danger: false },
     132: { name: "混乱反向", danger: true, icon: "🔀" },
     133: { name: "不死化(加血扣血)", danger: true, icon: "💀" },
+    134: { name: "禁药", danger: true, icon: "🧪" },
+    135: { name: "束缚/定身", danger: true, icon: "⛓️" },
+    136: { name: "恐惧/失明", danger: false },
     140: { name: "物理免疫", danger: true, icon: "🛡️" },
     141: { name: "魔法免疫", danger: true, icon: "🔮" },
     142: { name: "物伤护盾", danger: false },
     143: { name: "物理反伤", danger: true, icon: "💥" },
     144: { name: "魔法反伤", danger: true, icon: "💥" },
     145: { name: "全伤反射", danger: true, icon: "💥" },
+    156: { name: "嘉年华削弱", danger: false },
     170: { name: "瞬移", danger: false },
     200: { name: "召唤小怪", danger: false },
   };
@@ -126,12 +134,13 @@
     const nm = m.n || "";
     // Specific individual BOSS room targets first (more precise than group-level hub)
     if (nm.includes("贝尔加莫特")) return { mapId: 802000211, label: "防御塔 贝尔加莫特" };
-    if (nm.includes("都纳斯组件")) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
+    if (nm.includes("再生都纳斯") || nm.includes("都纳斯组件")) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
     if (nm.includes("都纳斯")) return { mapId: 802000410, label: "高科区域 都纳斯" };
     if (nm.includes("尼贝隆")) return { mapId: 802000611, label: "天空大战舰 尼贝隆" };
     if (nm.includes("努克斯")) return { mapId: 802000111, label: "卡姆那 努克斯" };
     if (nm.includes("布雷兹首脑")) return { mapId: 802000803, label: "商贸中心 布雷兹首脑" };
-    if (nm.includes("皇家护卫") || nm.includes("欧碧拉")) return { mapId: 802000801, label: "商贸中心 走廊" };
+    if (nm.includes("欧碧拉")) return { mapId: 802000806, label: "商贸中心 欧碧拉" };
+    if (nm.includes("皇家护卫")) return { mapId: 802000801, label: "商贸中心 走廊" };
     if (nm.includes("维克特")) return { mapId: 401051200, label: "维克特的工坊" };
     if (nm.includes("特雷格罗")) return { mapId: 401052200, label: "特雷格罗的实验室" };
     if (nm.includes("贝德罗斯")) return { mapId: 401053100, label: "贝德罗斯的办公室" };
@@ -141,18 +150,28 @@
     if (nm.includes("帕普拉图斯")) return { mapId: 220080001, label: "时间塔的本源(闹钟)" };
     if (nm.includes("皮亚奴斯")) return { mapId: 230040420, label: "皮亚奴斯洞穴" };
     if (nm.includes("武林妖僧")) return { mapId: 702060000, label: "少林秘室" };
-    if (nm.includes("大头头")) return { mapId: 701010323, label: "危险的山丘(大头头)" };
+    if (nm.includes("大王蜈蚣")) return { mapId: 701010323, label: "危险的山丘(大王蜈蚣)" };
+    if (nm.includes("女老板")) return { mapId: 801040003, label: "昭和村·应接间(女老板)" };
+    if (nm.includes("大头头") || nm.includes("保镖")) return { mapId: 801040100, label: "恶梦的尽头(保镖/大头头)" };
     if (nm.includes("拉瓦那")) return { mapId: 252030100, label: "拉瓦那黄金祭坛" };
     if (nm.includes("巨魔蝙蝠怪")) return { mapId: 105100100, label: "寺院地下(蝙蝠魔)" };
     if (nm.includes("暴力熊") || nm.includes("心疤狮王")) return { mapId: 551030200, label: "阴森世界(熊狮)" };
     if (nm.includes("幽灵船长")) return { mapId: 541010100, label: "轮机舱(船长)" };
     if (nm.includes("克雷塞尔")) return { mapId: 541020800, label: "千年树精王遗迹Ⅱ" };
-    if (nm.includes("女老板") || nm.includes("保镖")) return { mapId: 801040100, label: "恶梦的尽头(女老板)" };
     if (nm.includes("天皇")) return { mapId: 800040410, label: "枫城天守阁最上阶" };
     if (nm.includes("艾菲尼娅")) return { mapId: 300030500, label: "女王藏身处" };
     if (nm.includes("查乌")) return { mapId: 300010420, label: "岩山洞穴深处" };
     if (nm.includes("天鹰")) return { mapId: 240020101, label: "格瑞芬多森林" };
     if (nm.includes("火焰龙") || nm.includes("喷火龙")) return { mapId: 240020401, label: "喷火龙栖息地" };
+    if (nm.includes("大海兽")) return { mapId: 240040401, label: "大海兽 峡谷" };
+    if (nm.includes("皮埃尔")) return { mapId: 682000720, label: "皮埃尔的茶会" };
+    if (nm.includes("暗黑龙王")) return { mapId: 240060200, label: "暗黑龙王洞穴" };
+    if (nm.includes("品克缤") || nm.includes("阿莉尔") || nm.includes("贤者所罗门") || nm.includes("贤者莱克斯") || nm.includes("胡ugin") || nm.includes("穆宁")) {
+      return { mapId: 270050100, label: "神的黄昏" };
+    }
+    if (nm.includes("班·雷昂") || nm.includes("城堡石头人王")) return { mapId: 211070100, label: "班·雷昂接见室" };
+    if (nm.includes("麦格纳斯")) return { mapId: 401060200, label: "暴君之王座" };
+    if (nm.includes("扎昆")) return { mapId: 280030000, label: "扎昆的祭台" };
     for (const grp of DATA.boss_presets || []) {
       const dest = BOSS_GROUP_DEST_MAP[grp.key];
       if (!dest) continue;
@@ -166,39 +185,55 @@
     const src = `${sn || ""} ${mn || ""} ${regLabel || ""}`;
     const extra = [];
     if (src.includes("狮子王之城") || src.includes("玫瑰花园") || src.includes("班·雷昂")) {
-      extra.push("狮子王城 狮城 班雷昂 lhc");
+      extra.push("狮子王城 狮城 班雷昂 玫瑰园 lhc");
     }
     if (src.includes("冰峰雪域")) extra.push("冰封雪域 雪域");
+    if (src.includes("长老公馆")) extra.push("三转 3转 转职 安全区");
+    if (src.includes("天空之城")) extra.push("天空城");
+    if (src.includes("诺特勒斯")) extra.push("鲸鱼号 海盗");
     if (src.includes("废弃都市")) extra.push("废都");
+    if (src.includes("废都广场") && (src.includes("7层") || src.includes("8层") || src.includes("VIP"))) {
+      extra.push("cd 音响 唱片");
+    }
+    if (src.includes("猪的海岸")) extra.push("猪猪海滩 猪海滩");
     if (src.includes("林中之城")) extra.push("林中 蚂蚁洞");
     if (src.includes("时间神殿") || src.includes("神的黄昏") || src.includes("忘却的黄昏")) extra.push("品克缤 pb");
+    if (src.includes("后悔之路") || src.includes("悔恨之路")) extra.push("悔恨之路 后悔之路 时间神殿");
     if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林") || src.includes("暗黑龙王")) extra.push("黑龙 暗黑龙王 神木");
+    if (src.includes("遗留龙之巢穴") || src.includes("危险的龙之巢穴") || src.includes("龙之峡谷")) extra.push("骨龙 蛋龙 龙林");
     if (src.includes("神木村") || src.includes("米纳尔森林")) extra.push("神木");
     if (src.includes("祭司之林")) extra.push("4转 四转 转职");
     if (src.includes("格瑞芬多")) extra.push("天鹰 boss");
     if (src.includes("喷火龙栖息地")) extra.push("火焰龙 boss");
+    if (src.includes("大海兽")) extra.push("大海兽 boss");
     if (src.includes("玩具城") || src.includes("时间塔")) extra.push("玩具 闹钟 帕普拉图斯");
     if (src.includes("皮亚奴斯")) extra.push("鱼王 boss");
     if (src.includes("扎昆")) extra.push("扎昆 boss");
-    if (src.includes("地球防御本部")) extra.push("防御本部 司令室 本部");
+    if (src.includes("地球防御本部")) extra.push("防御本部 司令室 本部 地球本部");
     if (src.includes("赫里希安") || src.includes("暴君") || src.includes("万神殿")) extra.push("麦格纳斯 老麦 boss");
     if (src.includes("武陵")) extra.push("桃园");
     if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红") || src.includes("大师之厅")) extra.push("nlc 绯红 五王");
     if (src.includes("少林秘室") || src.includes("藏经阁")) extra.push("武林妖僧 妖僧 少林");
+    if (src.includes("危险的山丘")) extra.push("大王蜈蚣 蜈蚣 上海 boss");
     if (src.includes("拉瓦那") || src.includes("黄金寺院")) extra.push("拉瓦那 泰国 boss");
     if (src.includes("轮机舱") || src.includes("幽灵船")) extra.push("幽灵船长 新加坡 boss");
     if (src.includes("树精王") || src.includes("克雷塞尔")) extra.push("克雷塞尔 树精 boss");
     if (src.includes("阴森世界")) extra.push("暴力熊 心疤狮王 熊狮 马来 boss");
-    if (src.includes("悪夢の果て") || src.includes("武器庫")) extra.push("女老板 大姐大 保镖 昭和 boss");
-    if (src.includes("天守閣最上階") || src.includes("楓城")) extra.push("天皇 蟾蜍天皇 枫叶城 枫城 boss");
-    if (src.includes("逆奥之城") || src.includes("卡姆那")) extra.push("未来东京 贝尔加莫特 都纳斯 尼贝隆 boss");
+    if (src.includes("古代神社") || src.includes("蘑菇神社")) extra.push("蘑菇神社 神社 日本");
+    if (src.includes("悪夢の果て") || src.includes("武器庫") || src.includes("応接間") || src.includes("昭和")) {
+      extra.push("昭和 澡堂 武器库 恶梦 女老板 大姐大 保镖 大头头 boss");
+    }
+    if (src.includes("天守閣最上階") || src.includes("楓城") || src.includes("天守閣")) {
+      extra.push("天皇 蟾蜍天皇 枫叶城 枫城 天守阁 江户 boss");
+    }
+    if (src.includes("逆奥之城") || src.includes("卡姆那")) extra.push("未来东京 贝尔加莫特 都纳斯 尼贝隆 欧碧拉 boss");
     if (src.includes("女王藏身处")) extra.push("艾菲尼娅 艾琳 boss");
     if (src.includes("岩山洞穴") || src.includes("洞穴深处")) extra.push("查乌 艾琳 boss");
     if (src.includes("特里斯坦") || src.includes("寺院地下")) extra.push("蝙蝠魔 神殿 隐藏 安全区");
     if (src.includes("自由市场")) extra.push("fm 市场 安全区");
-    if (src.includes("培训中心") || src.includes("图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) extra.push("转职 安全区");
-    if (src.includes("闹鬼宅邸") || src.includes("玩具工作室") || src.includes("鬼屋") || src.includes("大厅") && src.includes("隐藏")) {
-      extra.push("鬼屋 闹鬼宅邸 烟囱 小丑 扭曲小丑 稻草人 死亡稻草人 腐烂骨怪");
+    if (src.includes("培训中心") || src.includes("魔法密林图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) extra.push("转职 安全区");
+    if (src.includes("闹鬼宅邸") || src.includes("玩具工作室") || src.includes("鬼屋") || src.includes("皮埃尔") || (src.includes("大厅") && src.includes("隐藏"))) {
+      extra.push("鬼屋 闹鬼宅邸 烟囱 小丑 扭曲小丑 稻草人 死亡稻草人 腐烂骨怪 皮埃尔");
     }
     if (src.includes("遗忘之谷") || src.includes("浅谷") || src.includes("深谷")) extra.push("浅谷 深谷 特色");
     return extra.length ? ` ${extra.join(" ")}` : "";
@@ -481,7 +516,7 @@
   async function loadMobBook() {
     if (mobBookData) return mobBookData;
     if (!mobBookPromise) {
-      mobBookPromise = fetch("data/mob_book.json")
+      mobBookPromise = fetch(`data/mob_book.json${BUILD_VER_QS}`)
         .then((r) => (r.ok ? r.json() : {}))
         .catch(() => ({}))
         .then((d) => {
@@ -495,7 +530,7 @@
   async function ensureQuestIndex() {
     if (questIndexData) return questIndexData;
     if (!questIndexPromise) {
-      questIndexPromise = fetch("data/quests_index.json")
+      questIndexPromise = fetch(`data/quests_index.json${BUILD_VER_QS}`)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json();
@@ -661,7 +696,7 @@
     const expRate = Number(raw.meta.exp_rate || 1);
     $("#heroBadges").innerHTML = [
       `<span class="hbadge">🗺️ 推荐刷怪图 <strong>${st.normal_maps + st.hidden_maps + st.custom_maps}</strong></span>`,
-      `<span class="hbadge">✨ 私服特色图 <strong>${st.custom_maps}</strong></span>`,
+      `<span class="hbadge">✨ 特色刷怪图 <strong>${st.custom_maps}</strong></span>`,
       `<span class="hbadge">📍 刷怪点位 <strong>${st.total_spawns.toLocaleString("zh-CN")}</strong></span>`,
       `<span class="hbadge">👾 怪物图鉴 <strong>${st.total_mobs.toLocaleString("zh-CN")}</strong></span>`,
       st.regular_quests ? `<span class="hbadge">📜 任务攻略 <strong>${st.regular_quests.toLocaleString("zh-CN")}</strong></span>` : "",
@@ -758,7 +793,7 @@
       let bossCount = 0;
       for (const m of DATA.mobs) {
         if (m.hp <= 1 && !m.mc) continue;
-        if (m._search.includes(q)) {
+        if (matchesSearchQuery(m._search, q)) {
           mobHits.push(m);
           if (m.b) bossCount++;
         }
@@ -799,7 +834,7 @@
       for (const grp of DATA.boss_presets || []) {
         for (const it of grp.mobs) {
           const m = mobById.get(it.id);
-          if (m && (`${it.alias} ${m.n} ${grp.title}`).toLowerCase().includes(q)) {
+          if (m && matchesSearchQuery(`${it.alias} ${m.n} ${grp.title}`.toLowerCase(), q)) {
             bossHitCount++;
           }
         }
@@ -818,7 +853,7 @@
     } else if (state.tab === "boss" && currentCount === 0) {
       let mobCount = 0;
       let mapCount = 0;
-      for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
+      for (const m of DATA.mobs) if (matchesSearchQuery(m._search, q)) mobCount++;
       for (const mp of DATA.maps) if (matchesSearchQuery(mp._mapSearch, q)) mapCount++;
       if (mobCount > 0 || mapCount > 0) {
         parts.push(`<span class="ch-label">💡 未在 BOSS 列表中找到“${esc(qRaw)}”，试试其他专区：</span>`);
@@ -828,7 +863,7 @@
     } else if (state.tab === "quests" && currentCount === 0) {
       let mobCount = 0;
       let mapCount = 0;
-      for (const m of DATA.mobs) if (m._search.includes(q)) mobCount++;
+      for (const m of DATA.mobs) if (matchesSearchQuery(m._search, q)) mobCount++;
       for (const mp of DATA.maps) if (matchesSearchQuery(mp._mapSearch, q)) mapCount++;
       if (mobCount > 0 || mapCount > 0) {
         parts.push(`<span class="ch-label">💡 未找到包含“${esc(qRaw)}”的任务，可能在其他专区：</span>`);
@@ -1090,7 +1125,7 @@
           case "special_dmg": if (!m.fd && !m.ona && !m.inv) continue; break;
         }
 
-        if (q && !m._search.includes(q)) continue;
+        if (q && !matchesSearchQuery(m._search, q)) continue;
         list.push(m);
       }
       return list;
@@ -1246,7 +1281,7 @@
         if (!m) continue;
         shownIds.add(m.id);
         if (wk && !m._el.weak.includes(wk)) continue;
-        if (q && !(`${item.alias} ${m.n} ${grp.title}`).toLowerCase().includes(q)) continue;
+        if (q && !matchesSearchQuery(`${item.alias} ${m.n} ${grp.title}`.toLowerCase(), q)) continue;
         rows.push(_buildBossRowHtml(m, item.alias));
       }
 
@@ -1288,7 +1323,7 @@
     if (q) {
       const extraRows = [];
       const extraList = (DATA.mobs || [])
-        .filter((m) => m.b && !shownIds.has(m.id) && m.hp > 1 && m.lv > 1 && m.n.toLowerCase().includes(q))
+        .filter((m) => m.b && !shownIds.has(m.id) && m.hp > 1 && m.lv > 1 && matchesSearchQuery(m._search, q))
         .filter((m) => !wk || m._el.weak.includes(wk))
         .sort((a, b) => (b.hp || 0) - (a.hp || 0))
         .slice(0, 40);
@@ -1333,7 +1368,8 @@
     const preset = JOB_PRESETS[state.finderJob] || JOB_PRESETS.il;
     const lv = Math.max(1, Math.min(200, Number(state.finderLevel) || 70));
     const span = Number(state.finderRange) || 15;
-    const minLv = span >= 999 ? 1 : Math.max(1, lv - Math.min(10, span));
+    const downSpan = span === 25 ? 15 : Math.min(10, span);
+    const minLv = span >= 999 ? 1 : Math.max(1, lv - downSpan);
     const maxLv = span >= 999 ? 999 : lv + span;
 
     const scored = [];
@@ -1421,9 +1457,9 @@
   async function openMapModal(mapId, highlightMobId = null) {
     const mp = mapById.get(Number(mapId));
     if (!mp) return;
-    const reqSeq = ++mapModalOpenSeq;
 
     closeAllModals(false);
+    const reqSeq = ++mapModalOpenSeq;
     const modal = $("#mapModal");
     modal.classList.add("open");
     document.body.style.overflow = "hidden";
@@ -2317,6 +2353,17 @@
         }
       }
 
+      // Test route NPC/Ride/Mirror beacon in portalOnly mode
+      if (this.portalOnly && this.routeContext && this.routeContext.outIsNpc && this.routeContext.outCoord) {
+        const [nx, ny] = this.w2s(this.routeContext.outCoord[0], this.routeContext.outCoord[1]);
+        const ncy = ny - 11;
+        const nd2 = (nx - sx) ** 2 + (ncy - sy) ** 2;
+        if (nd2 < 24 * 24 && nd2 < bestD2) {
+          bestD2 = nd2;
+          best = { kind: "npc", data: this.routeContext };
+        }
+      }
+
       // Test portals (square doorway bounds centered above foothold)
       if (this.layers.portals) {
         const portals = this.detail.p || [];
@@ -2337,20 +2384,29 @@
     _updateInfoBar(hit) {
       if (!hit) {
         if (this.portalOnly) {
-          const isNpc = Boolean(this.routeContext && this.routeContext.outIsNpc);
-          const hasIn = Boolean(this.routeContext && (this.routeContext.inCoord || this.routeContext.prevMapId != null));
+          const rc = this.routeContext;
+          const isNpc = Boolean(rc && rc.outIsNpc);
+          const hasIn = Boolean(rc && (rc.inCoord || rc.prevMapId != null));
+          const hasOutPortal = Boolean(rc && !rc.isDest && !isNpc && (rc.outCoord || rc.nextMapId != null));
           const tips = [];
           if (hasIn) tips.push(`<b>🟢 绿色方块 = 进图入口</b>`);
-          if (isNpc) tips.push(`<b>🟣 紫色发光圆点 = ${esc(this.routeContext.outNpcLabel || "乘车/传送NPC")}</b>`);
-          else if (this.routeContext && !this.routeContext.isDest) tips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
+          if (isNpc) tips.push(`<b>🟣 紫色发光圆点 = ${esc(rc.outNpcLabel || "乘车/传送NPC")}</b>`);
+          else if (hasOutPortal) tips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
+          else if (rc && !rc.isDest) tips.push(`<b>⚡ 本步直接使用回城卷/快捷传送</b>`);
           tips.push(`其余无关传送门已淡化`);
-          this.infoBar.innerHTML = `<span>💡 ${tips.join(" · ")}；点击任意传送门可查看去向。</span>`;
+          this.infoBar.innerHTML = `<span>💡 ${tips.join(" · ")}；点击任意点位或传送门可查看去向。</span>`;
         } else {
           this.infoBar.innerHTML = `<span>💡 悬停或点击图中 <b>👾怪物点位</b> 或 <b>🟦方形传送门</b> 查看坐标与去向；点击下方图例可单怪筛选。</span>`;
         }
         return;
       }
-      if (hit.kind === "spawn") {
+      if (hit.kind === "npc") {
+        const rc = hit.data;
+        this.infoBar.innerHTML = `
+          <span>🟣 乘车/传送点：<b>${esc(rc.outNpcLabel || "交通/传送NPC")}</b> (${rc.outCoord[0]}, ${rc.outCoord[1]})</span>
+          <span>前往：<b>${esc(rc.nextMapName || "下一站")}</b></span>
+        `;
+      } else if (hit.kind === "spawn") {
         const mid = hit.data[0];
         const x = hit.data[1];
         const cy = hit.data[2];
@@ -2367,7 +2423,7 @@
         const [px, py, pt, tm, pn, tLabel] = hit.data;
         const targetMap = mapById.get(tm);
         const targetNav = navNodes.get(tm);
-        const destName = tLabel || (targetNav ? targetNav.mn : "") || (tm !== 999999999 ? "地图 " + tm : "特殊/脚本光门");
+        const destName = tLabel || (targetNav ? targetNav.mn : "") || (tm !== 999999999 ? "地图 " + tm : "特殊光门");
         const jumpHtml = (!this.portalOnly && targetMap)
           ? `<button type="button" class="portal-jump-btn" data-jump-map="${tm}">前往该图点位 →</button>`
           : "";
@@ -2377,6 +2433,13 @@
           ${jumpHtml}
         `;
       }
+    }
+
+    destroy() {
+      if (this._onWinMove) window.removeEventListener("mousemove", this._onWinMove);
+      if (this._onWinUp) window.removeEventListener("mouseup", this._onWinUp);
+      this._onWinMove = null;
+      this._onWinUp = null;
     }
 
     _bindEvents() {
@@ -2403,7 +2466,7 @@
         lastY = e.clientY;
       });
 
-      window.addEventListener("mousemove", (e) => {
+      this._onWinMove = (e) => {
         if (!this.canvas.isConnected) return;
         if (dragging) {
           const dx = e.clientX - lastX;
@@ -2415,9 +2478,12 @@
           lastY = e.clientY;
           this.draw();
         }
-      });
+      };
 
-      window.addEventListener("mouseup", () => { dragging = false; });
+      this._onWinUp = () => { dragging = false; };
+
+      window.addEventListener("mousemove", this._onWinMove);
+      window.addEventListener("mouseup", this._onWinUp);
 
       this.canvas.addEventListener("mousemove", (e) => {
         if (dragging) return;
@@ -2724,9 +2790,9 @@
     if (!stop) return;
     const nd = navNodes.get(stop.mapId);
     if (!nd) return;
-    const reqSeq = ++mapModalOpenSeq;
 
     closeAllModals(false);
+    const reqSeq = ++mapModalOpenSeq;
     const modal = $("#mapModal");
     modal.classList.add("open");
     document.body.style.overflow = "hidden";
@@ -2761,6 +2827,13 @@
           : `🟠 出口：${stop.edge.label}`)
         : `${stop.edge.label}`;
 
+    const initTips = [];
+    if (stop.hasInPortal) initTips.push(`<b>🟢 绿色方块 = 进图入口</b>`);
+    if (stop.hasOutNpc) initTips.push(`<b>🟣 紫色发光圆点 = ${esc(stop.outNpcLabel || "乘车/传送NPC")}</b>`);
+    else if (stop.hasOutPortal) initTips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
+    else if (!stop.isDest) initTips.push(`<b>⚡ 本步直接使用回城卷/快捷传送</b>`);
+    initTips.push(`其余无关传送门已淡化`);
+
     const body = $("#mapModalBody");
     const hasMm = nd.mmIdx != null && nd.mmIdx >= 0;
     body.innerHTML = `
@@ -2794,7 +2867,7 @@
           </div>
         </div>
         <div class="spawn-info-bar" id="spawnInfoBar">
-          <span>💡 <b>🟢 绿色方块 = 进图入口</b> · <b>🟠 橙色发光方块 = 下一图出口</b> · 其余无关传送门已淡化。</span>
+          <span>💡 ${initTips.join(" · ")}；点击任意点位或传送门可查看去向。</span>
         </div>
         <div class="canvas-frame" id="canvasFrame">
           <canvas id="mapCanvas"></canvas>
@@ -3108,7 +3181,7 @@
         if (lv < lvRange[0] || lv > lvRange[1]) continue;
       }
 
-      if (q && !item._search.includes(q)) continue;
+      if (q && !matchesSearchQuery(item._search, q)) continue;
       out.push(item);
     }
 
@@ -3196,7 +3269,8 @@
 
       const rewParts = [];
       if (q.ex) rewParts.push(`EXP ${fmtNum(q.ex)}`);
-      if (q.ms) rewParts.push(`金币 ${fmtNum(q.ms)}`);
+      if (q.ms > 0) rewParts.push(`金币 ${fmtNum(q.ms)}`);
+      else if (q.ms < 0) rewParts.push(`需花费金币 ${fmtNum(-q.ms)}`);
       if (q.po) rewParts.push(`人气 +${q.po}`);
       if (q.ri && q.ri.length) rewParts.push(q.ri.slice(0, 2).join("、"));
 
@@ -3224,16 +3298,21 @@
   }
 
   // ==================== MODAL 3: QUEST WORKFLOW DETAIL ====================
+  let questModalOpenSeq = 0;
+
   async function openQuestModal(questId) {
+    const startSeq = ++questModalOpenSeq;
     try {
       await ensureQuestIndex();
     } catch {
       return;
     }
+    if (startSeq !== questModalOpenSeq) return;
     const q = questById.get(Number(questId));
     if (!q) return;
 
     closeAllModals(false);
+    const reqSeq = ++questModalOpenSeq;
     const modal = $("#questModal");
     modal.classList.add("open");
     document.body.style.overflow = "hidden";
@@ -3257,9 +3336,11 @@
     try {
       det = await loadQuestDetail(q);
     } catch (err) {
+      if (reqSeq !== questModalOpenSeq) return;
       body.innerHTML = `<div class="empty">任务详情加载失败：${esc(err.message)}</div>`;
       return;
     }
+    if (reqSeq !== questModalOpenSeq) return;
     if (!det) {
       body.innerHTML = `<div class="empty">暂无该任务的详细流程数据。</div>`;
       return;
@@ -3446,7 +3527,8 @@
     const rew = det.rew || {};
     const rewPills = [];
     if (rew.exp) rewPills.push(`<span class="badge b-score">⭐ 基础经验 ${fmtNum(rew.exp)}</span>`);
-    if (rew.meso) rewPills.push(`<span class="badge b-boss">💰 金币 ${fmtNum(rew.meso)}</span>`);
+    if (rew.meso > 0) rewPills.push(`<span class="badge b-boss">💰 金币 ${fmtNum(rew.meso)}</span>`);
+    else if (rew.meso < 0) rewPills.push(`<span class="badge b-danger">💸 需花费金币 ${fmtNum(-rew.meso)}</span>`);
     if (rew.pop) rewPills.push(`<span class="badge b-weak-H">❤️ 人气 ${rew.pop > 0 ? "+" + rew.pop : rew.pop}</span>`);
     for (const ri of rew.items || []) {
       const kTag = ri.k === "select" ? " (自选)" : ri.k === "random" ? " (随机)" : "";
@@ -3493,9 +3575,7 @@
   }
 
   // ==================== TAB 5: ROUTE PLANNER, W-WORLDMAP OVERVIEW & GEO TRANSIT ====================
-  const BUILD_VER_QS = (window.__ATLAS_VER__ && !String(window.__ATLAS_VER__).includes("__BUILD"))
-    ? `?v=${encodeURIComponent(window.__ATLAS_VER__)}`
-    : "";
+  let lastRenderedRouteKey = "";
 
   async function ensureWorldMapIndex() {
     if (wmIndexData) return wmIndexData;
@@ -3788,7 +3868,8 @@
     const modeTxt = state.routePickTarget === "from" ? "🟢 起点" : "🔴 终点";
     const meta = wmIndexData && wmIndexData.maps && wmIndexData.maps[activeWmIdx];
     const hasParent = Boolean(meta && meta[4] >= 0);
-    tip.textContent = `当前点击圆点设为【${modeTxt}】· 点击子区域可钻取细化地图${hasParent ? " · 右键返回上级" : ""}`;
+    const isDesktop = window.innerWidth >= 720;
+    tip.textContent = `当前点击圆点设为【${modeTxt}】· 点击子区域可钻取细化地图${hasParent && isDesktop ? " · 右键返回上级" : ""}`;
   }
 
   function closeWmSpotPopover() {
@@ -3970,7 +4051,7 @@
       if (prev && prev.px === px && prev.py === py) {
         prev.endStopIdx = i;
         prev.isDest = prev.isDest || st.isDest;
-        if (st.isDest) prev.name = nd ? nd.mn : prev.name;
+        if (st.isDest) prev.destName = nd ? nd.mn : prev.name;
       } else {
         arr.push({
           px, py,
@@ -3978,6 +4059,7 @@
           endStopIdx: i,
           mapId: st.mapId,
           name: nd ? nd.mn : String(st.mapId),
+          destName: st.isDest ? (nd ? nd.mn : String(st.mapId)) : "",
           isStart: st.isStart,
           isDest: st.isDest,
           isTransit: isTransitFromPrev,
@@ -3998,7 +4080,7 @@
       if (prev && prev.px === px && prev.py === py) {
         prev.endStopIdx = i;
         prev.isDest = prev.isDest || st.isDest;
-        if (st.isDest) prev.name = nd ? nd.mn : prev.name;
+        if (st.isDest) prev.destName = nd ? nd.mn : prev.name;
       } else {
         masterPts.push({
           px, py,
@@ -4006,6 +4088,7 @@
           endStopIdx: i,
           mapId: st.mapId,
           name: nd ? nd.mn : String(st.mapId),
+          destName: st.isDest ? (nd ? nd.mn : String(st.mapId)) : "",
           isStart: st.isStart,
           isDest: st.isDest,
           isTransit: isTransitFromPrev,
@@ -4441,13 +4524,20 @@
     // 4. Start (Green) & End (Rose-Red) Beacons
     let startPin = null;
     let endPin = null;
-    if (routePts.length >= 1) {
+    if (routePts.length === 1) {
+      const only = routePts[0];
+      if (only.isStart && only.isDest) {
+        startPin = { x: only.x, y: only.y, tag: `起/终 · ${only.name}` };
+      } else if (only.isDest && !only.isStart) {
+        endPin = { x: only.x, y: only.y, tag: `终 · ${only.destName || only.name}` };
+      } else {
+        startPin = { x: only.x, y: only.y, tag: only.isStart ? `起 · ${only.name}` : `入 · ${only.name}` };
+      }
+    } else if (routePts.length > 1) {
       const first = routePts[0];
       const last = routePts[routePts.length - 1];
       startPin = { x: first.x, y: first.y, tag: first.isStart ? `起 · ${first.name}` : `入 · ${first.name}` };
-      if (last !== first) {
-        endPin = { x: last.x, y: last.y, tag: last.isDest ? `终 · ${last.name}` : `出 · ${last.name}` };
-      }
+      endPin = { x: last.x, y: last.y, tag: last.isDest ? `终 · ${last.destName || last.name}` : `出 · ${last.name}` };
     } else {
       const sx = cssW / wmW;
       const sy = cssH / wmH;
@@ -4944,13 +5034,13 @@
 
   // ==================== INLINE STEP PORTAL MINI-MAP LAZY HYDRATION ====================
   async function hydrateMiniCanvas(canvas) {
-    if (!canvas || canvas.dataset.hydrated === "1") return;
+    if (!canvas || canvas.dataset.hydrated === "1" || canvas.dataset.hydrating === "1") return;
     const stepIdx = Number(canvas.dataset.miniStep);
     const stop = activeRouteStops[stepIdx];
     if (!stop) return;
     const nd = navNodes.get(stop.mapId);
     if (!nd) return;
-    canvas.dataset.hydrated = "1";
+    canvas.dataset.hydrating = "1";
 
     const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
     const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
@@ -4973,9 +5063,12 @@
     try {
       detail = await loadMapDetailByChunk(nd.id, nd.ck);
     } catch {
+      delete canvas.dataset.hydrating;
       return;
     }
+    delete canvas.dataset.hydrating;
     if (!detail || !canvas.isConnected) return;
+    canvas.dataset.hydrated = "1";
 
     // Immediate first draw with footholds + ladders + Green Entry + Glowing Orange Exit!
     renderMiniPortalScene(canvas, detail, null, nd.id, routeContext);
@@ -5148,7 +5241,8 @@
     { u: "orbis",    v: "elnath",   type: "walk",  label: "🗼 通天塔/卷",   oneWay: false, bend: -14 },
     { u: "elnath",   v: "aqua",     type: "walk",  label: "通天塔 B2",      oneWay: false, bend: 30 },
     { u: "ludi",     v: "omega",    type: "walk",  label: "🗼 玩具塔/小盒", oneWay: false, bend: -10 },
-    { u: "ludi",     v: "kft",      type: "fast",  label: "🛗 电梯1m/小盒", oneWay: false, bend: 12 },
+    { u: "ludi",     v: "kft",      type: "fast",  label: "🛗 电梯1m",      oneWay: false, bend: 12 },
+    { u: "kft",      v: "omega",    type: "short", label: "📦 小盒(单向)",  oneWay: true,  bend: 18 },
     { u: "kft",      v: "aqua",     type: "fast",  label: "🐬 海豚/下井",   oneWay: false, bend: 24 },
     { u: "mulung",   v: "herb",     type: "fast",  label: "🕊️ 乘鹤秒到",   oneWay: false, bend: 0 },
     { u: "herb",     v: "aqua",     type: "fast",  label: "🐬 海豚秒到",    oneWay: false, bend: 68 },
@@ -5158,10 +5252,11 @@
 
   function getGeoZoneId(mapId) {
     const id = Number(mapId);
-    if (id < 100000) return "rainbow";
-    if (id >= 100000000 && id < 200000000) return "victoria";
+    if (id < 100000 || (id >= 1000000 && id < 2000000)) return "rainbow";
+    if ((id >= 10006000 && id < 10007000) || (id >= 100000000 && id < 200000000)) return "victoria";
+    if (id >= 200081500 && id <= 200082399) return "elnath"; // 通天塔 7层~地下2层 (雪域势力范围)
     if (id >= 200000000 && id < 210000000) return "orbis";
-    if (id >= 211000000 && id < 220000000) return "elnath";
+    if ((id >= 211000000 && id < 220000000) || (id >= 280000000 && id < 281000000)) return "elnath";
     if (id >= 220000000 && id < 221000000) return "ludi";
     if (id >= 221000000 && id < 222000000) return "omega";
     if (id >= 222000000 && id < 223000000) return "kft";
@@ -5204,9 +5299,25 @@
     const zoneSeq = [];
     const zoneOrderMap = new Map();
     const activePairLabels = new Map();
-    const overseasTags = [];
+    let startOverseas = "";
+    let endOverseas = "";
+    let startOverseasEdge = "";
+    let endOverseasEdge = "";
 
     if (hasRoute) {
+      const firstId = activeRes.steps[0].from;
+      const lastId = activeRes.steps[activeRes.steps.length - 1].to;
+      const firstZ = getGeoZoneId(firstId);
+      const lastZ = getGeoZoneId(lastId);
+      if (!firstZ) {
+        const fn = navNodes.get(firstId);
+        startOverseas = fn ? (fn.regCn || fn.sn || fn.mn) : "海外/次元区";
+      }
+      if (!lastZ) {
+        const ln = navNodes.get(lastId);
+        endOverseas = ln ? (ln.regCn || ln.sn || ln.mn) : "海外/次元区";
+      }
+
       const pushZone = (zId) => {
         if (!zId) return;
         if (zoneSeq[zoneSeq.length - 1] !== zId) {
@@ -5214,47 +5325,61 @@
           if (!zoneOrderMap.has(zId)) zoneOrderMap.set(zId, zoneSeq.length);
         }
       };
-      pushZone(getGeoZoneId(activeRes.steps[0].from));
+      pushZone(firstZ);
       for (const st of activeRes.steps) {
         const zu = getGeoZoneId(st.from);
         const zv = getGeoZoneId(st.to);
+        const shortLbl = st.edge.label ? st.edge.label.split("→")[0].trim() : "通行";
         if (zu && zv && zu !== zv) {
-          const k1 = `${zu}|${zv}`;
-          const k2 = `${zv}|${zu}`;
-          const shortLbl = st.edge.label ? st.edge.label.split("→")[0].trim() : "通行";
-          activePairLabels.set(k1, shortLbl);
-          activePairLabels.set(k2, shortLbl);
+          activePairLabels.set(`${zu}|${zv}`, shortLbl);
+          activePairLabels.set(`${zv}|${zu}`, shortLbl);
+        } else if (!zu && zv && !startOverseasEdge) {
+          startOverseasEdge = shortLbl;
         } else if (zu && !zv) {
-          const vNode = navNodes.get(st.to);
-          overseasTags.push(vNode ? (vNode.sn || vNode.mn) : "海外/次元区");
+          endOverseasEdge = shortLbl;
         }
         pushZone(zv);
       }
     }
 
-    const startZone = zoneSeq.length ? zoneSeq[0] : null;
-    const endZone = zoneSeq.length ? zoneSeq[zoneSeq.length - 1] : null;
+    const startZone = (!startOverseas && zoneSeq.length) ? zoneSeq[0] : null;
+    const endZone = (!endOverseas && zoneSeq.length) ? zoneSeq[zoneSeq.length - 1] : null;
     const activeZoneSet = new Set(zoneSeq);
 
     // Update top live cross-region breadcrumb strip
     if (strip) {
-      if (hasRoute && zoneSeq.length >= 1) {
+      if (hasRoute && (zoneSeq.length >= 1 || startOverseas || endOverseas)) {
         const parts = [];
+        if (startOverseas) {
+          parts.push(`<span class="geo-strip-zone is-start">🟢 ${esc(startOverseas)}</span>`);
+          if (zoneSeq.length > 0) {
+            parts.push(`<span class="geo-strip-edge">── ${esc(startOverseasEdge || "✈️/🌀直达")} ──▶</span>`);
+          }
+        }
         for (let i = 0; i < zoneSeq.length; i++) {
           const z = GEO_ZONE_BY_ID.get(zoneSeq[i]);
           if (!z) continue;
-          const cls = i === 0 ? "is-start" : i === zoneSeq.length - 1 && !overseasTags.length ? "is-end" : "";
-          const prefix = i === 0 ? "🟢 " : (i === zoneSeq.length - 1 && !overseasTags.length ? "🔴 " : "🔵 ");
+          const isFirst = !startOverseas && i === 0;
+          const isLast = !endOverseas && i === zoneSeq.length - 1;
+          const cls = isFirst ? "is-start" : isLast ? "is-end" : "";
+          const prefix = isFirst ? "🟢 " : (isLast ? "🔴 " : "🔵 ");
           parts.push(`<span class="geo-strip-zone ${cls}">${prefix}${esc(z.name)}</span>`);
           if (i < zoneSeq.length - 1) {
             const lbl = activePairLabels.get(`${zoneSeq[i]}|${zoneSeq[i + 1]}`) || "通行";
             parts.push(`<span class="geo-strip-edge">── ${esc(lbl)} ──▶</span>`);
           }
         }
-        if (overseasTags.length) {
-          parts.push(`<span class="geo-strip-edge">── ✈️/🌀直达 ──▶</span>`);
-          parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(overseasTags[0])}</span>`);
-        } else if (zoneSeq.length === 1) {
+        if (endOverseas) {
+          if (zoneSeq.length > 0) {
+            parts.push(`<span class="geo-strip-edge">── ${esc(endOverseasEdge || "✈️/🌀直达")} ──▶</span>`);
+            parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(endOverseas)}</span>`);
+          } else if (startOverseas && startOverseas !== endOverseas) {
+            parts.push(`<span class="geo-strip-edge">── 跨区通行 ──▶</span>`);
+            parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(endOverseas)}</span>`);
+          } else {
+            parts.push(`<span class="geo-strip-edge">· 海外/次元同区内通行，无需跨大洲坐船</span>`);
+          }
+        } else if (!startOverseas && zoneSeq.length === 1) {
           parts.push(`<span class="geo-strip-edge">· 同大区内通行，无需跨区坐船</span>`);
         }
         strip.innerHTML = `<span style="color:#94a3b8;font-size:12px">本次经过大区：</span>${parts.join("")}`;
@@ -5317,8 +5442,8 @@
 
     // Build SVG Hub Nodes (true MapleStory geography + dynamic spotlight badges!)
     const nodesSvg = GEO_ZONES.map((z) => {
-      const isStart = hasRoute && z.id === startZone;
-      const isEnd = hasRoute && z.id === endZone && !overseasTags.length;
+      const isStart = hasRoute && startZone && z.id === startZone;
+      const isEnd = hasRoute && endZone && z.id === endZone;
       const isVisited = hasRoute && activeZoneSet.has(z.id);
       const isDim = hasRoute && !isVisited;
 
@@ -5401,7 +5526,20 @@
 
     const fromNode = navNodes.get(state.routeFromId);
     const toNode = navNodes.get(state.routeToId);
-    if (!fromNode || !toNode) return;
+    if (!fromNode || !toNode) {
+      activeRouteStops = [];
+      const missingMp = !toNode ? mapById.get(state.routeToId) : mapById.get(state.routeFromId);
+      const missingName = missingMp ? `「${missingMp.mn}」` : "所选地图";
+      box.innerHTML = `
+        <div class="route-result-card">
+          <div style="color:#b45309;font-weight:800;margin-bottom:4px">⚠️ ${esc(missingName)} 为副本/活动或特殊空间，暂不支持直接路径导航</div>
+          <div style="font-size:12.5px;color:#64748b">请重新在上方 W 键大地图点选或输入常规城镇、野外地图、隐藏区或 BOSS 入口地图进行规划。</div>
+        </div>
+      `;
+      updateInteractiveWorldMap([], { preserveWmView });
+      renderGeoTransitMap(null);
+      return;
+    }
 
     if (state.routeFromId === state.routeToId) {
       activeRouteStops = [];
@@ -5417,10 +5555,13 @@
 
     if (!activeRes) {
       activeRouteStops = [];
+      const fmNote = state.routeFromId === 910000000
+        ? "自由市场为单向安全中转区，出口会自动返回你进市场前的原主城；如需规划出城路线，请直接将起点设为所在主城（如射手村/天空之城/玩具城）。"
+        : "可能是特殊活动地图、单向出岛（如返回彩虹岛）或仅限任务/副本 NPC 传送的独立空间。";
       box.innerHTML = `
         <div class="route-result-card">
           <div style="color:#b91c1c;font-weight:700;margin-bottom:4px">暂未找到从「${esc(fromNode.mn)}」到「${esc(toNode.mn)}」的连通路线</div>
-          <div style="font-size:12.5px;color:#64748b">可能是特殊活动地图、单向出岛（如返回彩虹岛）或仅限任务/副本 NPC 传送的独立空间。</div>
+          <div style="font-size:12.5px;color:#64748b">${fmNote}</div>
         </div>
       `;
       updateInteractiveWorldMap([], { preserveWmView });
@@ -5594,7 +5735,10 @@
       if (state.tab !== "route") return;
     }
     syncRouteInputsFromState();
-    renderRouteResult();
+    const curKey = `${state.routeFromId ?? ""}|${state.routeToId ?? ""}`;
+    const keepView = Boolean(lastRenderedRouteKey && curKey === lastRenderedRouteKey);
+    lastRenderedRouteKey = curKey;
+    renderRouteResult({ preserveWmView: keepView });
   }
 
   async function planRouteToMap(destMapId) {
@@ -5606,11 +5750,16 @@
   }
 
   function closeAllModals(clearHash = true) {
+    mapModalOpenSeq++;
+    questModalOpenSeq++;
     $("#mapModal").classList.remove("open");
     $("#mobModal").classList.remove("open");
     $("#questModal").classList.remove("open");
     document.body.style.overflow = "";
-    activeMapViewer = null;
+    if (activeMapViewer) {
+      activeMapViewer.destroy();
+      activeMapViewer = null;
+    }
     if (clearHash && location.hash) {
       history.replaceState(null, "", location.pathname + location.search);
     }
@@ -5719,6 +5868,7 @@
       // WorldMap zoom controls (+, -, reset)
       const wmZoomBtn = e.target.closest("[data-wm-zoom]");
       if (wmZoomBtn) {
+        closeWmSpotPopover();
         const act = wmZoomBtn.dataset.wmZoom;
         if (act === "in") zoomWmAt(1.45);
         else if (act === "out") zoomWmAt(1 / 1.45);
@@ -6185,7 +6335,8 @@
       }, { passive: true });
     }
 
-    // ESC key & resize
+    // ESC key & resize (ignore mobile URL-bar vertical-only resize so open bottom sheets stay open)
+    let lastViewportW = window.innerWidth;
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeWmSpotPopover();
@@ -6193,13 +6344,17 @@
       }
     });
     window.addEventListener("resize", () => {
+      const curW = window.innerWidth;
+      const widthChanged = Math.abs(curW - lastViewportW) > 1;
+      lastViewportW = curW;
       if (activeMapViewer) {
         activeMapViewer._resize();
         activeMapViewer.draw();
       }
-      if (state.tab === "route" && wmIndexData) {
+      if (state.tab === "route" && wmIndexData && widthChanged) {
         closeWmSpotPopover();
         drawActiveWorldMapCanvas();
+        updateWmIdleHoverTip();
       }
     });
   }
@@ -6262,10 +6417,13 @@
       handleInitialHash();
       warmSecondaryDataInIdle();
     } catch (err) {
+      const hintLine = location.protocol === "file:"
+        ? `如在本地查看，请运行 <code>启动本地预览.bat</code> 打开（浏览器安全策略禁止 file:// 直接读取 JSON）。`
+        : `请检查网络连接后刷新页面重试。`;
       $("#loadingBox").innerHTML = `
         <div style="color:#dc2626;font-weight:700;margin-bottom:6px">数据加载失败</div>
         <div style="font-size:12.5px;color:#64748b">${esc(err.message)}</div>
-        <div style="font-size:12px;color:#64748b;margin-top:8px">如在本地查看，请运行 <code>启动本地预览.bat</code> 打开（浏览器安全策略禁止 file:// 直接读取 JSON）。</div>
+        <div style="font-size:12px;color:#64748b;margin-top:8px">${hintLine}</div>
       `;
     }
   }

@@ -9,16 +9,16 @@
   <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>MapleSchool 刷怪·图鉴·任务攻略</title>
-  <link rel="preload" href="./data/index.json?v=20270102011048" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="./data/index.json?v=20270102015006" as="fetch" crossorigin="anonymous" />
   <link rel="preload" href="./data/atlas/mob_00.webp" as="image" type="image/webp" />
   <script>
-    window.__ATLAS_VER__ = "20270102011048";
-    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20270102011048").then(function (r) {
+    window.__ATLAS_VER__ = "20270102015006";
+    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20270102015006").then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " 加载 data/index.json 失败");
       return r.json();
     });
   </script>
-  <link rel="stylesheet" href="./style.css?v=20270102011048" />
+  <link rel="stylesheet" href="./style.css?v=20270102015006" />
 </head>
 <body>
   <!-- Hero Header -->
@@ -111,7 +111,7 @@
             <button type="button" class="chip active" data-cat="recommended">推荐刷怪图</button>
             <button type="button" class="chip" data-cat="normal">常规野外</button>
             <button type="button" class="chip" data-cat="hidden">隐藏 / 迷你地城</button>
-            <button type="button" class="chip chip-custom" data-cat="custom">✨ 私服特色</button>
+            <button type="button" class="chip chip-custom" data-cat="custom">✨ 特色地图</button>
             <button type="button" class="chip" data-cat="boss">👑 BOSS图</button>
             <button type="button" class="chip" data-cat="event">副本 / 活动图</button>
             <button type="button" class="chip" data-cat="all">全部地图</button>
@@ -426,7 +426,7 @@
             <span>🔴 终点</span>
             <span>💠 跨区航线</span>
           </div>
-          <span id="wmHoverTip">点击圆点设为起点/终点；点区域可进细化大地图（支持缩放 / 右键返回上级）</span>
+          <span id="wmHoverTip">点击圆点设为起点/终点；点区域可进细化大地图（支持缩放）</span>
         </div>
       </div>
 
@@ -534,7 +534,7 @@
             </label>
             <label class="ctrl-check">
               <input type="checkbox" id="finderIncludeCustom" checked />
-              <span>包含隐藏 & 私服特色图</span>
+              <span>包含隐藏 & 特色地图</span>
             </label>
             <label class="ctrl-check">
               <input type="checkbox" id="finderNoImmSkill" />
@@ -623,6 +623,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20270102011048" defer></script>
+  <script src="./app.js?v=20270102015006" defer></script>
 </body>
 </html>

@@ -176,7 +176,7 @@ button, input, select {
   --tab-accent-ring: rgba(30, 58, 95, 0.14);
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 35;
   background: rgba(248, 250, 252, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
