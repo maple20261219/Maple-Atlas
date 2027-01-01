@@ -5504,10 +5504,10 @@
     const compareHtml = (!sameRoute && fastRes && regRes) ? `
       <div class="rr-compare-bar">
         <button type="button" class="rr-cmp-btn${state.routeMode === "fast" ? " active" : ""}" data-rmode="fast">
-          ⚡ 最快捷径：${fastRes.steps.length} 步 · ${formatDurationCn(fastRes.cost)}（含魔法种子/出租车/塔卷等）
+          ⚡ 最快捷径：${fastRes.steps.length} 步 · ${formatDurationCn(fastRes.cost)}（含回城卷/魔法种子/移动小盒/塔卷等）
         </button>
         <button type="button" class="rr-cmp-btn${state.routeMode === "regular" ? " active" : ""}" data-rmode="regular">
-          🚢 常规路线：${regRes.steps.length} 步 · ${formatDurationCn(regRes.cost)}（免消耗道具）
+          🚢 常规路线：${regRes.steps.length} 步 · ${formatDurationCn(regRes.cost)}（免消耗道具 · 含常规坐车/坐船）
         </button>
       </div>
     ` : "";
