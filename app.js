@@ -153,7 +153,9 @@
     if (m.id === 8220013 || m.id === 8220014 || m.id === 8220015) return { mapId: 240070603, label: "2503年天空战舰船尾(未来之城)" };
     if (m.id === 9400295) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
     if (m.id === 4300013) return { mapId: 103040460, label: "废都广场 VIP区C区(摇滚之魂)" };
-    if (m.id === 8210013 || m.id === 8210014 || m.id === 8210015 || m.id === 8840003 || m.id === 8840004) {
+    if (m.id === 8150000) return { mapId: 101000300, label: "魔法密林码头（天空之城飞艇）" };
+    if (m.id === 8840003 || m.id === 8840004) return { mapId: 211070100, label: "班·雷昂接见室" };
+    if (m.id === 8210013 || m.id === 8210014 || m.id === 8210015) {
       return { mapId: 211060801, label: "狮子王之城 第四座塔楼" };
     }
 
@@ -662,6 +664,7 @@
     const regionCounts = {};
     const mobMapsAcc = new Map();
     const catRank = { normal: 0, hidden: 1, custom: 2, boss: 3, event: 4 };
+    let maxRegularFieldLv = 160;
 
     for (const mp of raw.maps) {
       // Hydrate omitted defaults from compact index.json
@@ -726,8 +729,12 @@
 
       if (mp.cat !== "event") {
         regionCounts[mp.reg] = (regionCounts[mp.reg] || 0) + 1;
+        if (mp.cat !== "boss" && mp.rc >= 4 && mp.lv1 > maxRegularFieldLv) {
+          maxRegularFieldLv = mp.lv1;
+        }
       }
     }
+    DATA._maxRegularFieldLv = maxRegularFieldLv;
 
     // Reconstruct mob.maps & mob.mc client-side (saves ~50KB from index.json)
     for (const [mid, list] of mobMapsAcc.entries()) {
@@ -1429,9 +1436,11 @@
   function renderFinderView() {
     const preset = JOB_PRESETS[state.finderJob] || JOB_PRESETS.il;
     const lv = Math.max(1, Math.min(200, Number(state.finderLevel) || 70));
+    const maxFieldLv = (DATA && DATA._maxRegularFieldLv) || 178;
+    const effLv = Math.min(lv, maxFieldLv);
     const span = Number(state.finderRange) || 15;
     const downSpan = span === 25 ? 15 : Math.min(10, span);
-    const minLv = span >= 999 ? 1 : Math.max(1, lv - downSpan);
+    const minLv = span >= 999 ? 1 : Math.max(1, effLv - downSpan);
     const maxLv = span >= 999 ? 999 : lv + span;
 
     const runFinderPass = (requireWeak) => {
@@ -1514,11 +1523,12 @@
         if (state.finderAvoidResist && (immSpawns > 0 || resistSpawns / mp.rc > 0.25)) continue;
 
         const weakRatio = mp.rc > 0 ? weakSpawns / mp.rc : 0;
-        if (requireWeak && !preset.isPhys && preset.weak.length > 0 && inRangeWeakSpawns === 0) continue;
+        const inRangeWeakRatio = inRangeSpawns > 0 ? inRangeWeakSpawns / inRangeSpawns : 0;
+        if (requireWeak && !preset.isPhys && preset.weak.length > 0 && (inRangeWeakSpawns === 0 || inRangeWeakRatio < 0.35)) continue;
 
         // Level closeness bonus based on actual in-range spawn weighted average level
         const avgLv = inRangeLvSum / inRangeSpawns;
-        const lvDiff = Math.abs(avgLv - lv);
+        const lvDiff = Math.abs(avgLv - effLv);
         const lvFactor = span >= 999 ? 1.0 : Math.max(0.45, 1.15 - lvDiff * 0.025);
         const effExp = weightedExp * (mp.mr || 1);
         const score = effExp * (1 + weakRatio * 1.1) * lvFactor * Math.sqrt(Math.min(inRangeSpawns, 50));
@@ -1539,12 +1549,16 @@
     const top = scored.slice(0, 36);
 
     const lvHead = span >= 999 ? `全等级段 <b>${esc(preset.name)}</b>` : `<b>Lv.${lv} ${esc(preset.name)}</b>`;
-    const fbNote = usedNeutralFallback ? `（当前等级段暂无强克制图，已自动推荐无抗性高效练级图）` : "";
-    $("#finderResultCount").innerHTML = `为 ${lvHead} 推荐 <b>${scored.length}</b> 张高匹配刷怪图（展示 Top ${top.length}）${fbNote}`;
+    const capNote = (span < 999 && lv > maxFieldLv) ? `（当前版本最高常规野外怪为 Lv.${maxFieldLv}，已自动匹配满级高收益刷怪区）` : "";
+    const fbNote = usedNeutralFallback ? `（当前等级段暂无高比例克制图，已自动推荐无抗性高效练级图）` : "";
+    $("#finderResultCount").innerHTML = `为 ${lvHead} 推荐 <b>${scored.length}</b> 张高匹配刷怪图（展示 Top ${top.length}）${capNote}${fbNote}`;
 
     const grid = $("#finderGrid");
     if (!top.length) {
-      grid.innerHTML = `<div class="empty">当前等级段没有找到强克制地图，试着调大「等级跨度」或取消「避开抗性/免疫图」。</div>`;
+      const emptyHint = preset.isPhys
+        ? "当前等级段没有找到符合条件的刷怪图，试着调大「等级跨度」或取消「避开抗性/免疫图」。"
+        : "当前等级段没有找到高匹配克制地图，试着调大「等级跨度」或取消「避开抗性/免疫图」。";
+      grid.innerHTML = `<div class="empty">${emptyHint}</div>`;
       return;
     }
 
@@ -1572,13 +1586,14 @@
     history.replaceState(null, "", `#map=${mp.id}`);
 
     const cat = CAT_LABELS[mp.cat] || CAT_LABELS.normal;
+    const canRouteToMap = mp.cat !== "event" && (!navGraphData || navNodes.has(mp.id));
     $("#mapModalTitle").textContent = mp.mn;
     $("#mapModalSub").innerHTML = [
       `<span class="badge ${cat.cls}">${cat.text}</span>`,
       `<span>${esc(mp._regLabel)}${mp.sn ? " · " + esc(mp.sn) : ""}</span>`,
       mp.lc ? `<span>关联镜像副本: ${mp.lc} 个</span>` : "",
-      `<button type="button" class="route-cta-btn" data-route-to="${mp.id}">🧭 规划去这里的路线</button>`,
-    ].join("");
+      canRouteToMap ? `<button type="button" class="route-cta-btn" data-route-to="${mp.id}">🧭 规划去这里的路线</button>` : "",
+    ].filter(Boolean).join("");
 
     // Kick off all 3 parallel fetches immediately (chunk + minimap atlas + monster atlases)
     prefetchMapAssets(mp);
@@ -2146,7 +2161,7 @@
     ctx.fillStyle = "#0f172a";
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Compute bounds from terrain + portals + minimap + route entry/exit (NO monsters!)
+    // Compute bounds anchored on minimap box (ignoring >240px sky/ceiling outlier footholds like Magnus meteor spawners)
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const addPt = (x, y) => {
       if (x < minX) minX = x;
@@ -2154,23 +2169,32 @@
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     };
-    for (const f of (detail && detail.fh) || []) {
-      addPt(f[0], f[1]);
-      addPt(f[2], f[3]);
-    }
-    for (const p of (detail && detail.p) || []) {
-      addPt(p[0], p[1]);
-    }
-    if (routeContext && routeContext.inCoord) addPt(routeContext.inCoord[0], routeContext.inCoord[1]);
-    if (routeContext && routeContext.outCoord) addPt(routeContext.outCoord[0], routeContext.outCoord[1]);
+    let mmBox = null;
     if (detail && detail.mm) {
       const mm = detail.mm;
       const sf = 1 << (mm.mag || 4);
       const iw = mm.iw || mm.cw || 0;
       const ih = mm.ih || mm.ch || 0;
-      addPt(-mm.cx, -mm.cy);
-      addPt(-mm.cx + iw * sf, -mm.cy + ih * sf);
+      if (iw > 0 && ih > 0) {
+        mmBox = [-mm.cx, -mm.cx + iw * sf, -mm.cy, -mm.cy + ih * sf];
+        addPt(mmBox[0], mmBox[2]);
+        addPt(mmBox[1], mmBox[3]);
+      }
     }
+    const withinMm = (x, y, pad = 240) => (
+      !mmBox || (x >= mmBox[0] - pad && x <= mmBox[1] + pad && y >= mmBox[2] - pad && y <= mmBox[3] + pad)
+    );
+    for (const f of (detail && detail.fh) || []) {
+      if (withinMm(f[0], f[1]) && withinMm(f[2], f[3])) {
+        addPt(f[0], f[1]);
+        addPt(f[2], f[3]);
+      }
+    }
+    for (const p of (detail && detail.p) || []) {
+      if (withinMm(p[0], p[1])) addPt(p[0], p[1]);
+    }
+    if (routeContext && routeContext.inCoord) addPt(routeContext.inCoord[0], routeContext.inCoord[1]);
+    if (routeContext && routeContext.outCoord) addPt(routeContext.outCoord[0], routeContext.outCoord[1]);
     if (!Number.isFinite(minX)) { minX = -500; maxX = 500; minY = -300; maxY = 300; }
     if (maxX - minX < 120) { minX -= 100; maxX += 100; }
     if (maxY - minY < 100) { minY -= 80; maxY += 80; }
@@ -2360,31 +2384,40 @@
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       };
+      let mmBox = null;
+      if (this.detail.mm) {
+        const mm = this.detail.mm;
+        const sf = 1 << (mm.mag || 4);
+        const iw = mm.iw || mm.cw || 0;
+        const ih = mm.ih || mm.ch || 0;
+        if (iw > 0 && ih > 0) {
+          mmBox = [-mm.cx, -mm.cx + iw * sf, -mm.cy, -mm.cy + ih * sf];
+          addPt(mmBox[0], mmBox[2]);
+          addPt(mmBox[1], mmBox[3]);
+        }
+      }
+      const withinMm = (x, y, pad = 240) => (
+        !mmBox || (x >= mmBox[0] - pad && x <= mmBox[1] + pad && y >= mmBox[2] - pad && y <= mmBox[3] + pad)
+      );
       if (!this.portalOnly) {
         for (const s of this.detail.sp || []) {
-          addPt(s[1], s[2]);
+          if (withinMm(s[1], s[2], 320)) addPt(s[1], s[2]);
         }
       }
       for (const f of this.detail.fh || []) {
-        addPt(f[0], f[1]);
-        addPt(f[2], f[3]);
+        if (withinMm(f[0], f[1]) && withinMm(f[2], f[3])) {
+          addPt(f[0], f[1]);
+          addPt(f[2], f[3]);
+        }
       }
       for (const p of this.detail.p || []) {
-        addPt(p[0], p[1]);
+        if (withinMm(p[0], p[1])) addPt(p[0], p[1]);
       }
       if (this.routeContext && this.routeContext.inCoord) {
         addPt(this.routeContext.inCoord[0], this.routeContext.inCoord[1]);
       }
       if (this.routeContext && this.routeContext.outCoord) {
         addPt(this.routeContext.outCoord[0], this.routeContext.outCoord[1]);
-      }
-      if (this.detail.mm) {
-        const mm = this.detail.mm;
-        const sf = 1 << (mm.mag || 4);
-        const iw = mm.iw || mm.cw || 0;
-        const ih = mm.ih || mm.ch || 0;
-        addPt(-mm.cx, -mm.cy);
-        addPt(-mm.cx + iw * sf, -mm.cy + ih * sf);
       }
       if (!Number.isFinite(minX)) return { minX: -500, maxX: 500, minY: -300, maxY: 300 };
       if (maxX - minX < 100) { minX -= 100; maxX += 100; }
@@ -3624,7 +3657,7 @@
         const hasHunt = mapById.has(mid);
         const canNav = vNav === 1 || (navGraphData && navNodes.has(mid));
         if (hasHunt && canNav) {
-          return `<span class="chain-chips" style="gap:4px"><button type="button" class="mini-map-link" data-jump-map="${mid}">🗺️ ${esc(lbl)}</button><button type="button" class="route-cta-btn" data-route-to="${mid}">🧭 怎么去</button></span>`;
+          return `<span class="q-vmap-pair"><button type="button" class="mini-map-link" data-jump-map="${mid}">🗺️ ${esc(lbl)}</button><button type="button" class="route-cta-btn" data-route-to="${mid}">🧭 怎么去</button></span>`;
         }
         if (hasHunt) {
           return `<button type="button" class="mini-map-link" data-jump-map="${mid}">🗺️ 前往：${esc(lbl)} →</button>`;
@@ -3682,8 +3715,11 @@
           endNavOk ? `<button type="button" class="route-cta-btn" data-route-to="${endMapId}">🧭 怎么去</button>` : "",
         ].filter(Boolean).join(" ")
       : "";
+    const movedTurnIn = Boolean(
+      (q.en && q.en !== q.sn) || (endMapId && det.sm_id && endMapId !== det.sm_id)
+    );
     const endDesc = endNpcName
-      ? (q.en && q.en !== q.sn
+      ? (movedTurnIn
         ? `前往 <b>${esc(endMapName || "指定地图")}</b> 找 <b>${esc(endNpcName)}</b> 交付任务`
         : `返回 <b>${esc(endMapName || "原地")}</b> 找 <b>${esc(endNpcName)}</b> 交付任务`)
       : `完成目标后自动结算或与当前 NPC 对话完成`;
@@ -3944,14 +3980,16 @@
       const lbl = formatCommittedRouteLabel(navNodes.get(state.routeFromId));
       fi.value = lbl;
       fi.dataset.committed = lbl;
-    } else if (fi && state.routeFromId == null) {
+    } else if (fi) {
+      fi.value = "";
       fi.dataset.committed = "";
     }
     if (ti && state.routeToId != null && navNodes.has(state.routeToId)) {
       const lbl = formatCommittedRouteLabel(navNodes.get(state.routeToId));
       ti.value = lbl;
       ti.dataset.committed = lbl;
-    } else if (ti && state.routeToId == null) {
+    } else if (ti) {
+      ti.value = "";
       ti.dataset.committed = "";
     }
     syncRouteTargetButtons();
@@ -5249,13 +5287,27 @@
 
     if (!preserveWmView) {
       if (wmRouteOrder.length > 0) {
-        const multiPtIdx = wmRouteOrder.find((idx) => (wmRoutePointsByIdx.get(idx) || []).length >= 2);
-        activeWmIdx = multiPtIdx != null ? multiPtIdx : wmRouteOrder[0];
+        if (wmRouteOrder[0] === 0) {
+          activeWmIdx = 0;
+        } else {
+          let bestIdx = wmRouteOrder[0];
+          let bestPts = (wmRoutePointsByIdx.get(bestIdx) || []).length;
+          for (const idx of wmRouteOrder) {
+            const cnt = (wmRoutePointsByIdx.get(idx) || []).length;
+            if (cnt >= bestPts) {
+              bestPts = cnt;
+              bestIdx = idx;
+            }
+          }
+          activeWmIdx = bestIdx;
+        }
       } else {
         // Focus on destination or start's regional WorldMap if available, else Master WorldMap (0)
-        const focusId = state.routeToId != null ? state.routeToId : state.routeFromId;
-        const det = focusId != null ? (wmIndexData.detail || {})[String(focusId)] : null;
-        if (det && det[0] != null) activeWmIdx = det[0];
+        const detMap = wmIndexData.detail || {};
+        const det = (state.routeToId != null && detMap[String(state.routeToId)])
+          || (state.routeFromId != null && detMap[String(state.routeFromId)])
+          || null;
+        activeWmIdx = det && det[0] != null ? det[0] : 0;
       }
     }
 
@@ -5582,18 +5634,20 @@
 
       const firstZ = getGeoZoneId(firstId);
       const firstLbl = getGeoRegionLabel(firstId);
+      let lastSvgZone = firstZ;
       pushZone(firstZ);
       breadcrumbNodes.push({ zId: firstZ, label: firstLbl });
 
       for (const st of activeRes.steps) {
         const zu = getGeoZoneId(st.from);
         const zv = getGeoZoneId(st.to);
-        const lu = getGeoRegionLabel(st.from);
         const lv = getGeoRegionLabel(st.to);
         const shortLbl = st.edge.label ? st.edge.label.split("→")[0].trim() : "通行";
-        if (zu && zv && zu !== zv) {
-          activeDirectedPairs.add(`${zu}|${zv}`);
+        const effFromZone = zu || lastSvgZone;
+        if (effFromZone && zv && effFromZone !== zv) {
+          activeDirectedPairs.add(`${effFromZone}|${zv}`);
         }
+        if (zv) lastSvgZone = zv;
         pushZone(zv);
         if (lv !== breadcrumbNodes[breadcrumbNodes.length - 1].label) {
           breadcrumbEdges.push(shortLbl || "通行");
@@ -6252,11 +6306,11 @@
         if (w === "from") {
           state.routeFromId = null;
           const el = $("#routeFromInput");
-          if (el) { el.value = ""; el.focus(); }
+          if (el) { el.value = ""; el.dataset.committed = ""; el.focus(); }
         } else {
           state.routeToId = null;
           const el = $("#routeToInput");
-          if (el) { el.value = ""; el.focus(); }
+          if (el) { el.value = ""; el.dataset.committed = ""; el.focus(); }
         }
         renderRouteDropdown(w, "");
         renderQuickHubChips();
@@ -6613,7 +6667,7 @@
       }
     });
     window.addEventListener("hashchange", () => {
-      if (DATA) handleInitialHash();
+      if (DATA) handleInitialHash(true);
     });
     window.addEventListener("resize", () => {
       const curW = window.innerWidth;
@@ -6631,22 +6685,30 @@
     });
   }
 
-  function handleInitialHash() {
+  function handleInitialHash(fromHashChange = false) {
     const h = location.hash || "";
     const mMap = h.match(/^#map=(\d+)/);
     if (mMap) {
-      openMapModal(Number(mMap[1]));
+      const id = Number(mMap[1]);
+      if (mapById.has(id)) openMapModal(id);
+      else if (fromHashChange) closeAllModals(false);
       return;
     }
     const mMob = h.match(/^#mob=(\d+)/);
     if (mMob) {
-      openMobModal(Number(mMob[1]));
+      const id = Number(mMob[1]);
+      if (mobById.has(id)) openMobModal(id);
+      else if (fromHashChange) closeAllModals(false);
       return;
     }
     const mQuest = h.match(/^#quest=(\d+)/);
     if (mQuest) {
       switchTab("quests");
       openQuestModal(Number(mQuest[1]));
+      return;
+    }
+    if (fromHashChange) {
+      closeAllModals(false);
     }
   }
 
