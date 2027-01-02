@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102015006";
+const CACHE_NAME = "maple-atlas-20270102105531";
 const CORE_SHELL = [
   "./favicon.svg",
   "./data/atlas/mob_00.webp",
