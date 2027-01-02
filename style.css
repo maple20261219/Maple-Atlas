@@ -2277,7 +2277,7 @@ button, input, select {
   left: 0;
   right: 0;
   top: calc(100% + 4px);
-  z-index: 32;
+  z-index: 38;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
@@ -3928,6 +3928,15 @@ button, input, select {
   .route-hubs-row.is-expanded {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .route-hubs-row.is-expanded .hubs-expand-btn {
+    justify-content: center;
+  }
+
+  .dock[data-active-tab="route"],
+  .dock[data-active-tab="finder"] {
+    display: none;
   }
 
   /* Mobile WorldMap compact header + 1-row region pill strip */
