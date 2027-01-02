@@ -214,16 +214,41 @@
     return null;
   }
 
-  // Common player nicknames/abbreviations & BOSS names so searches always match maps, safe zones & BOSS rooms
-  function expandMapAliases(sn, mn, regLabel) {
-    const src = `${sn || ""} ${mn || ""} ${regLabel || ""}`;
+  // Scoped region & map nicknames (STRICTLY by mapId + street/map name — NEVER contaminated by multi-zone regLabel!)
+  function getScopedRegionSearch(regKey, regLabel, mapId) {
+    const id = Number(mapId) || 0;
+    if (id >= 10006000 && id < 10006100) return "浅谷 遗忘之谷 特色";
+    if (id >= 10006100 && id < 10007000) return "深谷 特色";
+    if (id < 2000000) return "彩虹岛";
+    if (id >= 200000000 && id < 210000000) return "神秘岛 天空之城 天空 天空城";
+    if (id >= 211060000 && id < 211090000) return "神秘岛 冰峰雪域 冰封雪域 雪域 狮子王之城 狮子王城 狮城 班雷昂 玫瑰园 lhc";
+    if ((id >= 211000000 && id < 220000000) || (id >= 280000000 && id < 281000000)) return "神秘岛 冰峰雪域 冰封雪域 雪域";
+    if (id >= 220000000 && id < 221000000) return "时间湖 玩具城 玩具";
+    if (id >= 221000000 && id < 222000000) return "时间湖 地球防御本部 防御本部 司令室 本部 地球本部";
+    if ((id >= 222000000 && id < 223000000) || id === 922200000) return "时间湖 童话村";
+    if (id >= 230000000 && id < 240000000) return "神秘岛 水下世界 水下";
+    if (id >= 240070000 && id < 240080000) return "未来之城 塔拉森林";
+    if (id >= 240000000 && id < 250000000) return "神木村 神木 米纳尔森林";
+    if (id >= 250000000 && id < 251000000) return "武陵 桃园";
+    if (id >= 251000000 && id < 252000000) return "武陵 百草堂";
+    if (id >= 252000000 && id < 253000000) return "黄金寺院 泰国 拉瓦那";
+    if (id >= 260000000 && id < 261000000) return "尼哈沙漠 阿里安特";
+    if (id >= 261000000 && id < 262000000) return "尼哈沙漠 玛加提亚";
+    if (id >= 270000000 && id < 280000000) return "时间神殿";
+    if (id >= 701000000 && id < 702000000) return "东方神州 上海";
+    if (id >= 702000000 && id < 703000000) return "东方神州 少林 少林寺 嵩山镇";
+    if (id >= 800040000 && id < 800050000) return "日本 枫叶城 枫城 天守阁 江户";
+    if (id >= 800000000 && id < 801000000) return "日本 古代神社 蘑菇神社 神社 江户 江户村";
+    if (id >= 801000000 && id < 802000000) return "日本 昭和 昭和村";
+    if (id >= 802000000 && id < 803000000) return "日本 未来东京 逆奥之城";
+    return regLabel || regKey || "";
+  }
+
+  function expandMapAliases(sn, mn, mapId) {
+    const id = Number(mapId) || 0;
+    const src = `${sn || ""} ${mn || ""}`;
     const extra = [];
-    if (src.includes("狮子王之城") || src.includes("玫瑰花园") || src.includes("班·雷昂")) {
-      extra.push("狮子王城 狮城 班雷昂 玫瑰园 lhc");
-    }
-    if (src.includes("冰峰雪域")) extra.push("冰封雪域 雪域");
     if (src.includes("长老公馆")) extra.push("三转 3转 转职 安全区");
-    if (src.includes("天空之城")) extra.push("天空城");
     if (src.includes("诺特勒斯")) extra.push("鲸鱼号 海盗");
     if (src.includes("废弃都市")) extra.push("废都");
     if (src.includes("废都广场") && (src.includes("7层") || src.includes("8层") || src.includes("VIP"))) {
@@ -231,50 +256,99 @@
     }
     if (src.includes("猪的海岸")) extra.push("猪猪海滩 猪海滩");
     if (src.includes("林中之城")) extra.push("林中 蚂蚁洞");
-    if (src.includes("时间神殿") || src.includes("神的黄昏") || src.includes("忘却的黄昏")) extra.push("品克缤 pb");
-    if (src.includes("后悔之路") || src.includes("悔恨之路")) extra.push("悔恨之路 后悔之路 时间神殿");
-    if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林") || src.includes("暗黑龙王")) extra.push("黑龙 暗黑龙王 神木");
+    if (id === 270050000 || id === 270050100 || src.includes("神的黄昏") || src.includes("忘却的黄昏")) {
+      extra.push("品克缤 pb boss");
+    }
+    if (src.includes("后悔之路") || src.includes("悔恨之路")) extra.push("悔恨之路 后悔之路");
+    if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林") || src.includes("暗黑龙王")) {
+      extra.push("黑龙 暗黑龙王");
+    }
     if (
       src.includes("被遗忘的龙之巢穴") || src.includes("死龙巢穴") ||
       src.includes("遭破坏的龙之巢穴") || src.includes("危险的龙之巢穴") ||
       src.includes("龙的峡谷") || src.includes("飞龙的峡谷")
     ) extra.push("骨龙 蛋龙 龙林");
-    if (src.includes("神木村") || src.includes("米纳尔森林")) extra.push("神木");
     if (src.includes("祭司之林")) extra.push("4转 四转 转职");
     if (src.includes("格瑞芬多")) extra.push("天鹰 boss");
     if (src.includes("喷火龙栖息地")) extra.push("火焰龙 boss");
     if (src.includes("大海兽")) extra.push("大海兽 boss");
-    if (src.includes("玩具城") || src.includes("时间塔")) extra.push("玩具 闹钟 帕普拉图斯");
+    if (id === 220080000 || id === 220080001 || src.includes("时间塔的本源") || src.includes("时间塔的隐秘场所")) {
+      extra.push("闹钟 帕普拉图斯 boss");
+    }
     if (src.includes("皮亚奴斯")) extra.push("鱼王 boss");
     if (src.includes("扎昆")) extra.push("扎昆 boss");
-    if (src.includes("地球防御本部")) extra.push("防御本部 司令室 本部 地球本部");
-    if (src.includes("赫里希安") || src.includes("暴君") || src.includes("万神殿")) extra.push("麦格纳斯 老麦 boss");
-    if (src.includes("武陵")) extra.push("桃园");
-    if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红") || src.includes("大师之厅")) extra.push("nlc 绯红 五王");
-    if (src.includes("少林秘室") || src.includes("藏经阁")) extra.push("武林妖僧 妖僧 少林");
-    if (src.includes("危险的山丘")) extra.push("大王蜈蚣 蜈蚣 上海 boss");
-    if (src.includes("拉瓦那") || src.includes("黄金寺院")) extra.push("拉瓦那 泰国 boss");
-    if (src.includes("轮机舱") || src.includes("幽灵船")) extra.push("幽灵船长 新加坡 boss");
-    if (src.includes("树精王") || src.includes("克雷塞尔")) extra.push("克雷塞尔 树精 boss");
-    if (src.includes("阴森世界")) extra.push("暴力熊 心疤狮王 熊狮 马来 boss");
-    if (src.includes("古代神社") || src.includes("蘑菇神社")) extra.push("蘑菇神社 神社 日本");
-    if (src.includes("悪夢の果て") || src.includes("武器庫") || src.includes("応接間") || src.includes("昭和")) {
-      extra.push("昭和 澡堂 武器库 恶梦 女老板 大姐大 保镖 大头头 boss");
+    if (id === 401060000 || id === 401060200 || src.includes("暴君之王座") || src.includes("暴君城堡")) {
+      extra.push("麦格纳斯 老麦 boss");
     }
-    if (src.includes("天守閣最上階") || src.includes("楓城") || src.includes("天守閣")) {
-      extra.push("天皇 蟾蜍天皇 枫叶城 枫城 天守阁 江户 boss");
+    if (src.includes("新叶城") || src.includes("幻影森林") || src.includes("绯红") || src.includes("大师之厅")) {
+      extra.push("nlc 绯红 五王");
     }
-    if (src.includes("逆奥之城") || src.includes("卡姆那")) extra.push("未来东京 贝尔加莫特 都纳斯 尼贝隆 欧碧拉 boss");
+    if (id === 702060000 || id === 702070400 || src.includes("少林秘室")) extra.push("武林妖僧 妖僧 boss");
+    if (id === 701010323 || src.includes("危险的山丘")) extra.push("大王蜈蚣 蜈蚣 boss");
+    if (id === 252030000 || id === 252030100 || src.includes("拉瓦那")) extra.push("拉瓦那 boss");
+    if (id === 541010100 || src.includes("轮机舱") || src.includes("幽灵船")) extra.push("幽灵船长 船长 新加坡 boss");
+    if (id === 541020800 || src.includes("树精王") || src.includes("克雷塞尔")) extra.push("克雷塞尔 树精 boss");
+    if (id === 551030100 || id === 551030200 || src.includes("阴森世界")) extra.push("暴力熊 心疤狮王 熊狮 马来 boss");
+    if (id === 800010100) extra.push("蓝蘑菇王 boss");
+    if (id === 800020130) extra.push("天球 boss");
+    if (src.includes("江戶")) extra.push("江户 江户村");
+    if (id >= 801000100 && id <= 801000201) extra.push("澡堂 温泉");
+    if (id === 801040000) extra.push("火狸金融 秘密据点");
+    if (id === 801040003 || src.includes("応接間")) extra.push("女老板 大姐大 应接间 boss");
+    if (id === 801040004 || src.includes("武器庫")) extra.push("武器库");
+    if (id === 801040100 || src.includes("悪夢の果て")) extra.push("恶梦 恶梦的尽头 保镖 大头头 boss");
+    if (id === 800040401 || id === 800040410 || src.includes("天守閣最上階")) extra.push("天皇 蟾蜍天皇 boss");
+    if (id === 802000210 || id === 802000211) extra.push("贝尔加莫特 boss");
+    if (id === 802000410 || id === 802000500 || id === 802000700 || id === 802000701) extra.push("都纳斯 boss");
+    if (id === 802000602 || id === 802000611) extra.push("尼贝隆 boss");
+    if (id === 802000101 || id === 802000111) extra.push("努克斯 boss");
+    if (id >= 802000800 && id <= 802000803) extra.push("布雷兹首脑 皇家护卫 boss");
+    if (id === 802000805 || id === 802000806) extra.push("欧碧拉 boss");
     if (src.includes("女王藏身处")) extra.push("艾菲尼娅 艾琳 boss");
     if (src.includes("岩山洞穴") || src.includes("洞穴深处")) extra.push("查乌 艾琳 boss");
     if (src.includes("特里斯坦") || src.includes("寺院地下")) extra.push("蝙蝠魔 神殿 隐藏 安全区");
     if (src.includes("自由市场")) extra.push("fm 市场 安全区");
-    if (src.includes("培训中心") || src.includes("魔法密林图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) extra.push("转职 安全区");
-    if (src.includes("闹鬼宅邸") || src.includes("玩具工作室") || src.includes("鬼屋") || src.includes("皮埃尔") || (src.includes("大厅") && src.includes("隐藏"))) {
-      extra.push("鬼屋 闹鬼宅邸 烟囱 小丑 扭曲小丑 稻草人 死亡稻草人 腐烂骨怪 皮埃尔");
+    if (src.includes("培训中心") || src.includes("魔法密林图书馆") || src.includes("圣殿") || src.includes("酒吧") || src.includes("殿堂")) {
+      extra.push("转职 安全区");
     }
-    if (src.includes("遗忘之谷") || src.includes("浅谷") || src.includes("深谷")) extra.push("浅谷 深谷 特色");
+    if (id >= 682000000 && id < 683000000) {
+      extra.push("鬼屋 闹鬼宅邸");
+      if (id >= 682010200 && id <= 682010203) extra.push("烟囱");
+      if (id === 682010201) extra.push("腐烂骨怪");
+      if (id === 682010202) extra.push("稻草人 死亡稻草人");
+      if (id === 682010203) extra.push("小丑 扭曲小丑");
+      if (id === 682000720) extra.push("皮埃尔 boss");
+    }
     return extra.length ? ` ${extra.join(" ")}` : "";
+  }
+
+  function expandMobAliases(m) {
+    const nm = (m && m.n) || "";
+    const extra = [];
+    if (nm.includes("品克缤")) extra.push("pb");
+    if (nm.includes("麦格纳斯")) extra.push("老麦");
+    if (nm.includes("皮亚奴斯")) extra.push("鱼王");
+    if (nm.includes("帕普拉图斯")) extra.push("闹钟");
+    if ((nm.includes("暴力熊") && !/高帽|可乐|海盗船|马戏团/.test(nm)) || nm.includes("心疤狮王")) extra.push("熊狮");
+    if (nm.includes("班·雷昂")) extra.push("班雷昂 狮城 狮子王");
+    if (nm.includes("暗黑龙王")) extra.push("黑龙");
+    if (nm.includes("幼年龙") || nm.includes("骷髅龙") || nm.includes("化石龙") || nm.includes("黑飞龙")) extra.push("骨龙 蛋龙");
+    if (nm.includes("武林妖僧")) extra.push("妖僧");
+    if (nm.includes("幽灵船长")) extra.push("船长");
+    if (nm.includes("女老板")) extra.push("大姐大");
+    if (nm.includes("大王蜈蚣")) extra.push("蜈蚣");
+    if (nm.includes("克雷塞尔")) extra.push("树精");
+    return extra.length ? ` ${extra.join(" ")}` : "";
+  }
+
+  function isEventOrCloneMob(m) {
+    if (!m) return false;
+    const nm = m.n || "";
+    return (
+      nm.startsWith("活动") || nm.startsWith("死亡") || nm.startsWith("能力之") ||
+      (m.id >= 9500000 && m.id < 9600000) ||
+      (m.id >= 9300180 && m.id <= 9300300)
+    );
   }
 
   function matchesSearchQuery(haystack, rawQuery) {
@@ -661,7 +735,7 @@
       m._hasMagImm = skIds.has(141);
       m._hasReflect = skIds.has(143) || skIds.has(144) || skIds.has(145);
       m._ratio = m.hp > 0 ? m.exp / m.hp : 0;
-      m._search = m.n.toLowerCase();
+      m._search = `${m.n}${expandMobAliases(m)}`.toLowerCase();
       mobById.set(m.id, m);
     }
 
@@ -726,7 +800,7 @@
       const cntBase = regCnt > 0 ? regCnt : totalCnt;
       mp._avgExp = cntBase > 0 ? Math.round(expBase / cntBase) : 0;
       mp._totalExp = Math.round(expBase * (mp.mr || 1));
-      mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel}${expandMapAliases(mp.sn, mp.mn, mp._regLabel)}`.toLowerCase();
+      mp._mapSearch = `${mp.mn} ${mp.sn} ${getScopedRegionSearch(mp.reg, mp._regLabel, mp.id)}${expandMapAliases(mp.sn, mp.mn, mp.id)}`.toLowerCase();
       mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""}`).join(" ").toLowerCase();
       mp._search = `${mp._mapSearch} ${mp._mobSearch}`;
       mapById.set(mp.id, mp);
@@ -885,6 +959,9 @@
         if (bossCount > 0) {
           parts.push(`<button type="button" class="ch-jump-btn to-boss" data-carry-tab="boss">👑 看 BOSS 弱点 →</button>`);
         }
+      } else if (currentCount === 0 && /自由市场|fm|长老公馆|祭司之林|三转|3转|四转|4转|转职|安全区|码头|售票处/.test(q)) {
+        parts.push(`<span class="ch-label">💡 “${esc(qRaw)}”属于城镇/安全区或转职殿堂（无刷怪点）：</span>`);
+        parts.push(`<button type="button" class="ch-jump-btn to-maps" data-tab="route">🧭 去「地图导航」规划路线 →</button>`);
       }
     } else if (state.tab === "mobs") {
       // User is on Mobs tab (mob-only search) — check if query matches Maps or BOSSes
@@ -1219,6 +1296,9 @@
         const ae = a.n.toLowerCase() === q ? 1 : 0;
         const be = b.n.toLowerCase() === q ? 1 : 0;
         if (be !== ae) return be - ae;
+        const aClone = isEventOrCloneMob(a) ? 1 : 0;
+        const bClone = isEventOrCloneMob(b) ? 1 : 0;
+        if (aClone !== bClone) return aClone - bClone;
         const aReal = a.hp > 1 ? 1 : 0;
         const bReal = b.hp > 1 ? 1 : 0;
         if (bReal !== aReal) return bReal - aReal;
@@ -1354,7 +1434,7 @@
         if (!m) continue;
         shownIds.add(m.id);
         if (wk && !m._el.weak.includes(wk)) continue;
-        if (q && !matchesSearchQuery(`${item.alias} ${m.n} ${grp.title}`.toLowerCase(), q)) continue;
+        if (q && !matchesSearchQuery(`${item.alias} ${m._search} ${grp.title}`.toLowerCase(), q)) continue;
         rows.push(_buildBossRowHtml(m, item.alias));
       }
 
@@ -2367,7 +2447,7 @@
       if (rawImg && rawImg.naturalWidth > 0) {
         sw = rawImg.naturalWidth;
         sh = rawImg.naturalHeight;
-      } else if (mb.sp) {
+      } else if (Array.isArray(mb.sp)) {
         sw = mb.sp[3];
         sh = mb.sp[4];
       } else {
@@ -3251,10 +3331,10 @@
       `;
     }
 
-    // Revive / Phase Chain
+    // Revive / Phase Chain (exclude self-loops like 9400335)
     let chainHtml = "";
-    const prevs = (m.rvp || []).map((id) => mobById.get(id)).filter(Boolean);
-    const nexts = (m.rv || []).map((id) => mobById.get(id)).filter(Boolean);
+    const prevs = (m.rvp || []).filter((id) => id !== m.id).map((id) => mobById.get(id)).filter(Boolean);
+    const nexts = (m.rv || []).filter((id) => id !== m.id).map((id) => mobById.get(id)).filter(Boolean);
     if (prevs.length || nexts.length) {
       const prevBtns = prevs.map((pm) => `<button type="button" class="chain-btn" data-mob-id="${pm.id}">${renderSpriteHtml(pm, "sm")}<span>前阶段：${esc(pm.n)}</span></button>`).join("");
       const nextBtns = nexts.map((nm) => `<button type="button" class="chain-btn" data-mob-id="${nm.id}">${renderSpriteHtml(nm, "sm")}<span>死亡召唤/变身：${esc(nm.n)}</span></button>`).join("");
@@ -3853,7 +3933,7 @@
               isBossRoom: Boolean(flags & 16),
               ck: ck != null ? ck : -1,
               mmIdx: mmIdx != null ? mmIdx : -1,
-              _search: `${mn} ${sn} ${regCn}${expandMapAliases(sn, mn, regCn)}`.toLowerCase(),
+              _search: `${mn} ${sn} ${getScopedRegionSearch(regKey, regCn, id)}${expandMapAliases(sn, mn, id)}`.toLowerCase(),
             };
             navNodes.set(id, obj);
             navAdj.set(id, []);
@@ -5699,6 +5779,9 @@
         }
       }
     }
+    const viaEreveBridge = Boolean(
+      hasRoute && activeRes.steps.some((st) => st.from === 130000210 || st.to === 130000210)
+    );
 
     const activeZoneSet = new Set(zoneSeq);
     const hasSvgHighlight = hasRoute && activeZoneSet.size > 0;
@@ -5761,7 +5844,8 @@
       const dash = lk.type === "short" ? `stroke-dasharray="7 4"` : "";
 
       if (isLit) {
-        const pillTxt = lk.label;
+        const isOrbisVicViaEreve = viaEreveBridge && ((lk.u === "victoria" && lk.v === "orbis") || (lk.u === "orbis" && lk.v === "victoria"));
+        const pillTxt = isOrbisVicViaEreve ? "🚢 经圣地 4m" : lk.label;
         const pw = Math.max(66, pillTxt.length * 10.5 + 16);
         litEdgesSvg.push(`
           <g class="geo-edge-g is-active">
@@ -5921,12 +6005,13 @@
       return;
     }
 
-    // Helper: distinguish physical doorway entry/exit vs non-portal NPC/ride/mirror departure!
+    // Helper: distinguish physical doorway entry/exit vs non-portal NPC/ride/mirror or one-way spawn landings!
     const isPortalEntry = (prevEd) => {
       if (!prevEd) return false;
       if (prevEd.npcTag) return false; // arrived by taxi / mirror / ship / crane / dolphin / guide / stone -> no abrupt entry door!
+      if (prevEd.inLabel && prevEd.inLabel.endsWith("落脚点")) return false; // spawn-only landing (e.g. 101000400->101000000, 240060200)
       if (prevEd.kind <= 2) return true;
-      return Boolean(prevEd.sx != null && prevEd.inLabel && !prevEd.inLabel.endsWith("落脚点"));
+      return Boolean(prevEd.sx != null && prevEd.inLabel);
     };
     const isPortalExit = (ed) => {
       if (!ed || ed.npcTag) return false;
@@ -6588,10 +6673,17 @@
           }
         }
       });
+      const dropEl = $(dropSel);
+      if (dropEl) {
+        // Keep focus on input during desktop scrollbar drag / padding click / Safari button tap
+        dropEl.addEventListener("mousedown", (e) => e.preventDefault());
+      }
       const combo = inp.closest(".route-combo");
       if (combo) {
         combo.addEventListener("focusout", (e) => {
-          if (!e.relatedTarget || !combo.contains(e.relatedTarget)) {
+          // Only auto-close on focusout when focus moves to another real element outside combo (e.g. keyboard Tab);
+          // outside clicks are handled by document click listener, avoiding Safari/scrollbar relatedTarget===null bugs!
+          if (e.relatedTarget && !combo.contains(e.relatedTarget)) {
             const drop = $(dropSel);
             if (drop) drop.hidden = true;
             if (inp.value !== (inp.dataset.committed || "")) {

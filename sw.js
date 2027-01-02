@@ -1,39 +1,47 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102135458";
+const CACHE_NAME = "maple-atlas-20270102142402";
 const CORE_SHELL = [
   "./favicon.svg",
 ];
 
-self.addEventListener("install", (event) => {
-  self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_SHELL)).catch(() => {})
-  );
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k.startsWith("maple-atlas-") && k !== CACHE_NAME)
-          .map((k) => caches.delete(k))
-      )
-    ).then(() => self.clients.claim())
-  );
-});
-
 function openCacheSafe() {
   try {
+    if (typeof caches === "undefined") return Promise.resolve(null);
     return caches.open(CACHE_NAME).catch(() => null);
   } catch {
     return Promise.resolve(null);
   }
 }
 
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    openCacheSafe().then((cache) => (cache ? cache.addAll(CORE_SHELL).catch(() => {}) : undefined))
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    Promise.resolve()
+      .then(() => {
+        if (typeof caches === "undefined") return;
+        return caches.keys().then((keys) =>
+          Promise.all(
+            keys
+              .filter((k) => k.startsWith("maple-atlas-") && k !== CACHE_NAME)
+              .map((k) => caches.delete(k).catch(() => false))
+          )
+        );
+      })
+      .catch(() => {})
+      .then(() => self.clients.claim())
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
+  if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   // Never serve cached or pollute cache for explicit cache-busting retry requests (?t=...)
@@ -51,17 +59,20 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       openCacheSafe().then((cache) => {
         if (!cache) return fetch(req);
-        return cache.match(req).then((cached) => {
-          if (cached) return cached;
-          return fetch(req)
-            .then((netRes) => {
-              if (netRes && netRes.status === 200) {
-                cache.put(req, netRes.clone()).catch(() => {});
-              }
-              return netRes;
-            })
-            .catch(() => Response.error());
-        });
+        return cache
+          .match(req)
+          .catch(() => null)
+          .then((cached) => {
+            if (cached) return cached;
+            return fetch(req)
+              .then((netRes) => {
+                if (netRes && netRes.status === 200) {
+                  cache.put(req, netRes.clone()).catch(() => {});
+                }
+                return netRes;
+              })
+              .catch(() => Response.error());
+          });
       })
     );
     return;
@@ -69,21 +80,35 @@ self.addEventListener("fetch", (event) => {
 
   // Network-First for HTML/JS/CSS/JSON indexes so updates appear immediately on refresh (cache fallback if offline)
   const isNav = req.mode === "navigate";
-  const netFetch = () => (isNav ? fetch(req, { cache: "no-cache" }) : fetch(req));
+  const netFetch = () => (
+    isNav
+      ? fetch(new Request(req.url, { cache: "no-cache", credentials: "same-origin" }))
+      : fetch(req)
+  );
+  const navShellKey = isNav ? new Request(new URL("./", self.location.href).href) : null;
   event.respondWith(
     openCacheSafe().then((cache) =>
       netFetch()
         .then((netRes) => {
           if (cache && netRes && netRes.status === 200) {
-            cache.put(req, netRes.clone()).catch(() => {});
+            cache.put(isNav ? navShellKey : req, netRes.clone()).catch(() => {});
           }
           return netRes;
         })
         .catch(() => {
           if (!cache) return Response.error();
+          if (isNav) {
+            return cache
+              .match(navShellKey)
+              .then((c) => c || cache.match(req, { ignoreSearch: true }))
+              .then((c) => c || cache.match(new URL("./index.html", self.location.href).href))
+              .then((c) => c || Response.error())
+              .catch(() => Response.error());
+          }
           return cache
-            .match(req, isNav ? { ignoreSearch: true } : undefined)
-            .then((cached) => cached || Response.error());
+            .match(req)
+            .then((cached) => cached || Response.error())
+            .catch(() => Response.error());
         })
     )
   );
