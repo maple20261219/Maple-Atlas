@@ -56,7 +56,7 @@
     132: { name: "混乱反向", danger: true, icon: "🔀" },
     133: { name: "不死化(加血扣血)", danger: true, icon: "💀" },
     134: { name: "禁药", danger: true, icon: "🧪" },
-    135: { name: "束缚/定身", danger: true, icon: "⛓️" },
+    135: { name: "移动封锁/暗影", danger: true, icon: "⛓️" },
     136: { name: "恐惧/失明", danger: false },
     140: { name: "物理免疫", danger: true, icon: "🛡️" },
     141: { name: "魔法免疫", danger: true, icon: "🔮" },
@@ -217,8 +217,8 @@
   // Scoped region & map nicknames (STRICTLY by mapId + street/map name — NEVER contaminated by multi-zone regLabel!)
   function getScopedRegionSearch(regKey, regLabel, mapId) {
     const id = Number(mapId) || 0;
-    if (id >= 10006000 && id < 10006100) return "浅谷 遗忘之谷 特色";
-    if (id >= 10006100 && id < 10007000) return "深谷 特色";
+    if (id >= 10006000 && id < 10006090) return "浅谷 遗忘之谷 特色";
+    if (id >= 10006090 && id < 10007000) return "深谷 特色";
     if (id < 2000000) return "彩虹岛";
     if (id >= 200000000 && id < 210000000) return "神秘岛 天空之城 天空 天空城";
     if (id >= 211060000 && id < 211090000) return "神秘岛 冰峰雪域 冰封雪域 雪域 狮子王之城 狮子王城 狮城 班雷昂 玫瑰园 lhc";
@@ -232,11 +232,16 @@
     if (id >= 250000000 && id < 251000000) return "武陵 桃园";
     if (id >= 251000000 && id < 252000000) return "武陵 百草堂";
     if (id >= 252000000 && id < 253000000) return "黄金寺院 泰国 拉瓦那";
+    if (id >= 260020500 && id <= 260020799) return "尼哈沙漠 玛加提亚 莎翁小镇";
     if (id >= 260000000 && id < 261000000) return "尼哈沙漠 阿里安特";
     if (id >= 261000000 && id < 262000000) return "尼哈沙漠 玛加提亚";
     if (id >= 270000000 && id < 280000000) return "时间神殿";
-    if (id >= 701000000 && id < 702000000) return "东方神州 上海";
-    if (id >= 702000000 && id < 703000000) return "东方神州 少林 少林寺 嵩山镇";
+    if (id >= 400000000 && id < 401000000) return "次元世界 万神殿";
+    if (id >= 401000000 && id < 402000000) return "次元世界 赫里希安 暴君城堡";
+    if (id >= 540000000 && id < 542000000) return "新加坡";
+    if (id >= 550000000 && id < 552000000) return "马来西亚 马来";
+    if (id >= 701000000 && id < 702000000) return "中国 东方神州 上海";
+    if (id >= 702000000 && id < 703000000) return "中国 东方神州 少林 少林寺 嵩山镇";
     if (id >= 800040000 && id < 800050000) return "日本 枫叶城 枫城 天守阁 江户";
     if (id >= 800000000 && id < 801000000) return "日本 古代神社 蘑菇神社 神社 江户 江户村";
     if (id >= 801000000 && id < 802000000) return "日本 昭和 昭和村";
@@ -418,7 +423,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function fmtNum(n) {
@@ -1476,7 +1482,7 @@
     if (q) {
       const extraRows = [];
       const extraList = (DATA.mobs || [])
-        .filter((m) => m.b && !shownIds.has(m.id) && m.hp > 1 && m.lv > 1 && matchesSearchQuery(m._search, q))
+        .filter((m) => m.b && !shownIds.has(m.id) && !isEventOrCloneMob(m) && m.hp > 1 && m.lv > 1 && matchesSearchQuery(m._search, q))
         .filter((m) => !wk || m._el.weak.includes(wk))
         .sort((a, b) => (b.hp || 0) - (a.hp || 0))
         .slice(0, 40);
@@ -1527,10 +1533,27 @@
     const minLv = span >= 999 ? 1 : Math.max(1, effLv - downSpan);
     const maxLv = span >= 999 ? 999 : lv + span;
 
+    const getEffMobExpHp = (mb) => {
+      let exp = mb.exp || 0;
+      let hp = mb.hp || 1;
+      if (exp === 0 && mb.rv && mb.rv.length) {
+        for (const rid of mb.rv) {
+          if (rid === mb.id) continue;
+          const rm = mobById.get(rid);
+          if (rm) {
+            exp += rm.exp || 0;
+            hp += rm.hp || 0;
+          }
+        }
+      }
+      return [exp, Math.max(1, hp)];
+    };
+
     const runFinderPass = (requireWeak) => {
       const list = [];
       for (const mp of DATA.maps) {
         if (mp.cat === "event" || mp.cat === "boss") continue;
+        if (lv >= 8 && mp.id < 2000000) continue; // Maple Island is unreachable after leaving for 1st job
         if (!state.finderIncludeCustom && (mp.cat === "custom" || mp.cat === "hidden")) continue;
         if (mp.rc < 4) continue;
 
@@ -1560,6 +1583,7 @@
           let isWeak = false;
           let isRes = false;
           let isImm = false;
+          let partialPenalty = 1.0;
           if (preset.undead && mb.u) isWeak = true;
           if (preset.weak.length > 0) {
             let elemNeutral = false;
@@ -1572,10 +1596,16 @@
               else if (v === 1) elemImmCnt++;
               else elemNeutral = true;
             }
-            // Multi-element jobs (冰雷/火毒/圣骑) are only blocked if ALL elements are resisted/immune
-            if (!isWeak && !elemNeutral) {
-              if (elemImmCnt === preset.weak.length) isImm = true;
-              else if (elemResCnt + elemImmCnt === preset.weak.length) isRes = true;
+            // Multi-element jobs (冰雷/火毒/圣骑): blocked if ALL elements resisted/immune; soft penalty if one core element is blocked
+            if (!isWeak) {
+              if (!elemNeutral) {
+                if (elemImmCnt === preset.weak.length) isImm = true;
+                else if (elemResCnt + elemImmCnt === preset.weak.length) isRes = true;
+              } else if (elemImmCnt > 0) {
+                partialPenalty = 0.72;
+              } else if (elemResCnt > 0) {
+                partialPenalty = 0.85;
+              }
             }
           }
           if (preset.isPhys) {
@@ -1585,6 +1615,9 @@
               isImm = true;
               isWeak = false; // Physical-immune monster cannot be hit even with elemental charge
             }
+          } else if (mb._hasMagImm) {
+            isImm = true;
+            isWeak = false; // Symmetrical magic-immunity check for mages
           }
 
           if (isWeak) {
@@ -1594,11 +1627,15 @@
           if (isRes && !isWeak) resistSpawns += rc;
           if (isImm && !isWeak) immSpawns += rc;
           if (inRange) {
-            weightedExp += mb.exp * rc * (isWeak ? 1.45 : isImm ? 0.1 : isRes ? 0.55 : 1.0);
+            const [mExp, mHp] = getEffMobExpHp(mb);
+            if (mExp > 0) {
+              const hpEff = Math.sqrt(Math.max(0.01, mExp / mHp));
+              weightedExp += mExp * hpEff * rc * (isWeak ? 1.45 : isImm ? 0.1 : isRes ? 0.55 : partialPenalty);
+            }
           }
         }
 
-        if (inRangeSpawns <= 0) continue;
+        if (inRangeSpawns <= 0 || weightedExp <= 0) continue;
         if (span < 999) {
           if (inRangeSpawns / mp.rc < 0.4) continue;
           if (overLevelSpawns / mp.rc > 0.35) continue;
@@ -1610,10 +1647,14 @@
         const inRangeWeakRatio = inRangeSpawns > 0 ? inRangeWeakSpawns / inRangeSpawns : 0;
         if (requireWeak && !preset.isPhys && preset.weak.length > 0 && (inRangeWeakSpawns === 0 || inRangeWeakRatio < 0.35)) continue;
 
-        // Level closeness bonus based on actual in-range spawn weighted average level
+        // Level closeness bonus (steeper penalty for over-level mobs due to pre-BB accuracy MISS rate)
         const avgLv = inRangeLvSum / inRangeSpawns;
-        const lvDiff = Math.abs(avgLv - effLv);
-        const lvFactor = span >= 999 ? 1.0 : Math.max(0.45, 1.15 - lvDiff * 0.025);
+        let lvFactor = 1.0;
+        if (span < 999) {
+          lvFactor = avgLv > effLv
+            ? Math.max(0.18, 1.15 - (avgLv - effLv) * 0.068)
+            : Math.max(0.45, 1.15 - (effLv - avgLv) * 0.028);
+        }
         const effExp = weightedExp * (mp.mr || 1);
         const score = effExp * (1 + weakRatio * 1.1) * lvFactor * Math.sqrt(Math.min(inRangeSpawns, 50));
 
@@ -5685,6 +5726,7 @@
     if (id >= 240000000 && id < 250000000) return "leafre";
     if (id >= 250000000 && id < 251000000) return "mulung";
     if (id >= 251000000 && id < 252000000) return "herb";
+    if (id >= 260020500 && id <= 260020799) return "magatia"; // 莎翁小镇/沙哈地带1~3 (returnMap=261000000 玛加提亚)
     if (id >= 260000000 && id < 261000000) return "ariant";
     if (id >= 261000000 && id < 262000000) return "magatia";
     if (id >= 270000000 && id < 280000000) return "tot";

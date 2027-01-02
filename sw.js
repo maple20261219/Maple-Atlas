@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102142402";
+const CACHE_NAME = "maple-atlas-20270102155103";
 const CORE_SHELL = [
   "./favicon.svg",
 ];
@@ -82,7 +82,7 @@ self.addEventListener("fetch", (event) => {
   const isNav = req.mode === "navigate";
   const netFetch = () => (
     isNav
-      ? fetch(new Request(req.url, { cache: "no-cache", credentials: "same-origin" }))
+      ? fetch(new Request(req.url, { cache: "no-cache", credentials: "same-origin", redirect: "manual" }))
       : fetch(req)
   );
   const navShellKey = isNav ? new Request(new URL("./", self.location.href).href) : null;
@@ -90,8 +90,15 @@ self.addEventListener("fetch", (event) => {
     openCacheSafe().then((cache) =>
       netFetch()
         .then((netRes) => {
-          if (cache && netRes && netRes.status === 200) {
-            cache.put(isNav ? navShellKey : req, netRes.clone()).catch(() => {});
+          if (cache && netRes && netRes.status === 200 && !netRes.redirected && netRes.type === "basic") {
+            if (isNav) {
+              const ct = (netRes.headers.get("content-type") || "").toLowerCase();
+              if (ct.includes("text/html")) {
+                cache.put(navShellKey, netRes.clone()).catch(() => {});
+              }
+            } else {
+              cache.put(req, netRes.clone()).catch(() => {});
+            }
           }
           return netRes;
         })
