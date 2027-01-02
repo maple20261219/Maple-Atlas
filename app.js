@@ -5698,9 +5698,8 @@
     { u: "orbis",    v: "mulung",   type: "fast",  label: "🕊️ 乘鹤 1m20s", oneWay: false, bend: -56 },
     { u: "orbis",    v: "elnath",   type: "walk",  label: "🗼 通天塔/卷",   oneWay: false, bend: -14 },
     { u: "elnath",   v: "aqua",     type: "walk",  label: "通天塔 B2",      oneWay: false, bend: 30 },
-    { u: "ludi",     v: "omega",    type: "walk",  label: "🗼 玩具塔/小盒", oneWay: false, bend: -10 },
+    { u: "ludi",     v: "omega",    type: "walk",  label: "🗼 玩具塔/塔卷", oneWay: false, bend: -10 },
     { u: "ludi",     v: "kft",      type: "fast",  label: "🛗 电梯1m",      oneWay: false, bend: 12 },
-    { u: "kft",      v: "omega",    type: "short", label: "📦 小盒(单向)",  oneWay: true,  bend: 18 },
     { u: "kft",      v: "aqua",     type: "fast",  label: "🐬 海豚/下井",   oneWay: false, bend: 24 },
     { u: "mulung",   v: "herb",     type: "fast",  label: "🕊️ 乘鹤秒到",   oneWay: false, bend: 0 },
     { u: "herb",     v: "aqua",     type: "fast",  label: "🐬 海豚秒到",    oneWay: false, bend: 68 },
@@ -6124,7 +6123,7 @@
     const compareHtml = (!sameRoute && fastRes && regRes) ? `
       <div class="rr-compare-bar">
         <button type="button" class="rr-cmp-btn${state.routeMode === "fast" ? " active" : ""}" data-rmode="fast">
-          ⚡ 最快捷径：${fastRes.steps.length} 步 · ${formatDurationCn(fastRes.cost)}（含回城卷/魔法种子/移动小盒/塔卷等）
+          ⚡ 最快捷径：${fastRes.steps.length} 步 · ${formatDurationCn(fastRes.cost)}（含回城卷/魔法种子/塔卷等）
         </button>
         <button type="button" class="rr-cmp-btn${state.routeMode === "regular" ? " active" : ""}" data-rmode="regular">
           🚢 常规路线：${regRes.steps.length} 步 · ${formatDurationCn(regRes.cost)}（免消耗道具 · 含常规坐车/坐船）
