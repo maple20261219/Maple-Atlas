@@ -1,5 +1,5 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102132223";
+const CACHE_NAME = "maple-atlas-20270102135458";
 const CORE_SHELL = [
   "./favicon.svg",
 ];
@@ -23,6 +23,14 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function openCacheSafe() {
+  try {
+    return caches.open(CACHE_NAME).catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -41,34 +49,42 @@ self.addEventListener("fetch", (event) => {
   if (isHeavyStatic) {
     // Cache-First for heavy WebP sprite/minimap/worldmap images & detail chunks
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache.match(req).then((cached) => {
+      openCacheSafe().then((cache) => {
+        if (!cache) return fetch(req);
+        return cache.match(req).then((cached) => {
           if (cached) return cached;
           return fetch(req)
             .then((netRes) => {
-              if (netRes && netRes.ok) {
+              if (netRes && netRes.status === 200) {
                 cache.put(req, netRes.clone()).catch(() => {});
               }
               return netRes;
             })
             .catch(() => Response.error());
-        })
-      )
+        });
+      })
     );
     return;
   }
 
   // Network-First for HTML/JS/CSS/JSON indexes so updates appear immediately on refresh (cache fallback if offline)
+  const isNav = req.mode === "navigate";
+  const netFetch = () => (isNav ? fetch(req, { cache: "no-cache" }) : fetch(req));
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
-      fetch(req)
+    openCacheSafe().then((cache) =>
+      netFetch()
         .then((netRes) => {
-          if (netRes && netRes.ok) {
+          if (cache && netRes && netRes.status === 200) {
             cache.put(req, netRes.clone()).catch(() => {});
           }
           return netRes;
         })
-        .catch(() => cache.match(req).then((cached) => cached || Response.error()))
+        .catch(() => {
+          if (!cache) return Response.error();
+          return cache
+            .match(req, isNav ? { ignoreSearch: true } : undefined)
+            .then((cached) => cached || Response.error());
+        })
     )
   );
 });

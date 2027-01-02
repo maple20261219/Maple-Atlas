@@ -9,16 +9,16 @@
   <meta property="og:description" content="刷怪点位交互地图 · 怪物弱点/抗性/免疫 · BOSS弱点速查 · 全任务步骤流程 · 职业找图" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <title>MapleSchool 刷怪·图鉴·任务攻略</title>
-  <link rel="preload" href="./data/index.json?v=20270102132223" as="fetch" crossorigin="anonymous" />
-  <link rel="preload" href="./data/atlas/mob_00.webp?v=20270102132223" as="image" type="image/webp" />
+  <link rel="preload" href="./data/index.json?v=20270102135458" as="fetch" crossorigin="anonymous" />
+  <link rel="preload" href="./data/atlas/mob_00.webp?v=20270102135458" as="image" type="image/webp" />
   <script>
-    window.__ATLAS_VER__ = "20270102132223";
-    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20270102132223").then(function (r) {
+    window.__ATLAS_VER__ = "20270102135458";
+    window.__INDEX_PROMISE__ = fetch("./data/index.json?v=20270102135458").then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status + " 加载 data/index.json 失败");
       return r.json();
     });
   </script>
-  <link rel="stylesheet" href="./style.css?v=20270102132223" />
+  <link rel="stylesheet" href="./style.css?v=20270102135458" />
 </head>
 <body>
   <!-- Hero Header -->
@@ -79,6 +79,7 @@
             type="search"
             id="searchInput"
             autocomplete="off"
+            aria-label="搜索地图、怪物、BOSS或任务"
             placeholder="输入地图名、街道或大区（如：蚂蚁广场 / 神木村 / 浅谷 / 龙之巢穴）"
           />
           <button type="button" class="search-clear" id="searchClear" aria-label="清空搜索">×</button>
@@ -412,7 +413,7 @@
           <aside class="wm-side-panel" id="wmSidePanel" aria-label="当前大地图点位目录">
             <div class="wm-side-head">
               <div class="wm-side-title" id="wmSideTitle">📍 本图点位目录</div>
-              <input type="search" id="wmSpotFilterInput" class="wm-side-search" autocomplete="off" placeholder="筛选本图地图/BOSS/安全区..." />
+              <input type="search" id="wmSpotFilterInput" class="wm-side-search" autocomplete="off" aria-label="筛选当前大地图点位" placeholder="筛选本图地图/BOSS/安全区..." />
             </div>
             <div class="wm-side-list" id="wmSideSpotList"></div>
           </aside>
@@ -508,11 +509,11 @@
             <div class="slider-label-row">
               <span>当前角色等级：</span>
               <div class="lv-input-wrap">
-                <input type="number" id="finderLevelInput" min="1" max="200" value="70" />
+                <input type="number" id="finderLevelInput" min="1" max="200" value="70" aria-label="当前角色等级输入框" />
                 <span>级</span>
               </div>
             </div>
-            <input type="range" id="finderLevelSlider" min="1" max="200" value="70" />
+            <input type="range" id="finderLevelSlider" min="1" max="200" value="70" aria-label="当前角色等级滑块" />
             <div class="slider-ticks">
               <span>1</span><span>50</span><span>100</span><span>150</span><span>200</span>
             </div>
@@ -625,6 +626,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20270102132223" defer></script>
+  <script src="./app.js?v=20270102135458" defer></script>
 </body>
 </html>

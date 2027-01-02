@@ -397,6 +397,9 @@
     }
     const rp = _rawPaths();
     if (rp && rp.mobs) {
+      if (!mob.sp) {
+        return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
+      }
       return `<span class="spr-box ${boxClass}"><img class="spr-raw-img" src="${esc(withVer(`${rp.mobs}/${mob.id}.png`))}" alt="${esc(mob.n)}" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'spr-fallback',textContent:'👾'}))" /></span>`;
     }
     if (!mob.sp || !DATA.mob_atlases) {
@@ -509,7 +512,8 @@
     const rp = _rawPaths();
     if (rp && rp.mobs) {
       for (const [mid] of mp.mobs || []) {
-        loadImageCached(withVer(`${rp.mobs}/${mid}.png`));
+        const mb = mobById.get(mid);
+        if (mb && mb.sp) loadImageCached(withVer(`${rp.mobs}/${mid}.png`));
       }
       return;
     }
@@ -2325,7 +2329,10 @@
       if (!this.portalOnly) {
         if (rp && rp.mobs) {
           const mobIds = new Set();
-          for (const [mid] of (mapObj && mapObj.mobs) || []) mobIds.add(mid);
+          for (const [mid] of (mapObj && mapObj.mobs) || []) {
+            const mb = mobById.get(mid);
+            if (mb && mb.sp) mobIds.add(mid);
+          }
           for (const mid of mobIds) {
             loadImageCached(withVer(`${rp.mobs}/${mid}.png`)).then((img) => {
               if (this._destroyed || !img) return;
@@ -2727,6 +2734,11 @@
           this._updateInfoBar(hit);
           this.draw();
         }
+        dragging = false;
+        pinchDist = 0;
+      });
+
+      this.canvas.addEventListener("touchcancel", () => {
         dragging = false;
         pinchDist = 0;
       });
@@ -3257,6 +3269,7 @@
     // Spawn Maps Table
     let mapsHtml = "";
     if (m.maps && m.maps.length) {
+      const eventOnlyBossNav = (!m.mc && m.b) ? getBossNavDestForMob(m) : null;
       const mRows = m.maps.map(([mid, cnt]) => {
         const mp = mapById.get(mid);
         if (!mp) return "";
@@ -3276,7 +3289,10 @@
       }).join("");
       mapsHtml = `
         <div class="section-box">
-          <div class="sec-head"><div class="sec-title">🗺️ 刷怪出没地图 (${m.maps.length} 张 · 点击直接高亮该怪点位)</div></div>
+          <div class="sec-head">
+            <div class="sec-title">🗺️ 刷怪出没地图 (${m.maps.length} 张 · 点击直接高亮该怪点位)</div>
+            ${eventOnlyBossNav ? `<button type="button" class="route-cta-btn" data-route-to="${eventOnlyBossNav.mapId}">🧭 导航前往「${esc(eventOnlyBossNav.label)}」</button>` : ""}
+          </div>
           <div class="boss-table-wrap">
             <table class="detail-table">
               <thead><tr><th>地图名称</th><th>该怪点数</th><th>倍率</th><th>操作</th></tr></thead>
@@ -3397,20 +3413,26 @@
     return out;
   }
 
+  let questRenderSeq = 0;
+
   async function renderQuestsView() {
+    const seq = ++questRenderSeq;
     const grid = $("#questsGrid");
     if (!questIndexData) {
       renderCrossHintBar(1);
       $("#questResultCount").textContent = "正在加载全服任务资料...";
-      grid.innerHTML = `<div class="loading-box" style="grid-column:1/-1"><div class="spinner"></div><div>正在加载任务列表与前置链索引...</div></div>`;
+      if (!grid.querySelector(".loading-box")) {
+        grid.innerHTML = `<div class="loading-box" style="grid-column:1/-1"><div class="spinner"></div><div>正在加载任务列表与前置链索引...</div></div>`;
+      }
       $("#questsMoreWrap").hidden = true;
       try {
         await ensureQuestIndex();
       } catch (err) {
+        if (seq !== questRenderSeq) return;
         grid.innerHTML = `<div class="empty">任务索引加载失败：${esc(err.message)}</div>`;
         return;
       }
-      if (state.tab !== "quests") return;
+      if (seq !== questRenderSeq || state.tab !== "quests") return;
     }
 
     const items = filterQuests();
@@ -3456,7 +3478,7 @@
       if (q.ex) rewParts.push(`EXP ${fmtNum(q.ex)}`);
       if (q.ms > 0) rewParts.push(`金币 ${fmtNum(q.ms)}`);
       else if (q.ms < 0) rewParts.push(`需花费金币 ${fmtNum(-q.ms)}`);
-      if (q.po) rewParts.push(`人气 +${q.po}`);
+      if (q.po) rewParts.push(`人气 ${q.po > 0 ? "+" + q.po : q.po}`);
       if (q.ri && q.ri.length) rewParts.push(q.ri.slice(0, 2).join("、"));
 
       return `
@@ -3976,21 +3998,26 @@
   function syncRouteInputsFromState() {
     const fi = $("#routeFromInput");
     const ti = $("#routeToInput");
+    const active = document.activeElement;
     if (fi && state.routeFromId != null && navNodes.has(state.routeFromId)) {
       const lbl = formatCommittedRouteLabel(navNodes.get(state.routeFromId));
-      fi.value = lbl;
+      const userTyping = active === fi && fi.value !== (fi.dataset.committed || "");
       fi.dataset.committed = lbl;
+      if (!userTyping) fi.value = lbl;
     } else if (fi) {
-      fi.value = "";
+      const userTyping = active === fi && fi.value !== (fi.dataset.committed || "");
       fi.dataset.committed = "";
+      if (!userTyping) fi.value = "";
     }
     if (ti && state.routeToId != null && navNodes.has(state.routeToId)) {
       const lbl = formatCommittedRouteLabel(navNodes.get(state.routeToId));
-      ti.value = lbl;
+      const userTyping = active === ti && ti.value !== (ti.dataset.committed || "");
       ti.dataset.committed = lbl;
+      if (!userTyping) ti.value = lbl;
     } else if (ti) {
-      ti.value = "";
+      const userTyping = active === ti && ti.value !== (ti.dataset.committed || "");
       ti.dataset.committed = "";
+      if (!userTyping) ti.value = "";
     }
     syncRouteTargetButtons();
     renderQuickHubChips();
@@ -3999,7 +4026,12 @@
   // Clean Map & Town-only route dropdown (zero monster clutter)
   function renderRouteDropdown(which, rawQuery) {
     const drop = $(which === "from" ? "#routeFromDrop" : "#routeToDrop");
-    if (!drop || !navGraphData) return;
+    if (!drop) return;
+    if (!navGraphData) {
+      drop.innerHTML = `<div class="route-opt-empty">正在加载全服地图索引...</div>`;
+      drop.hidden = false;
+      return;
+    }
     const q = (rawQuery || "").trim().toLowerCase();
     const rows = [];
 
@@ -4188,17 +4220,17 @@
       titleEl.innerHTML = `<span>📍 ${esc(meta ? meta[1] : "本图点位")}</span><span style="color:#94a3b8;font-size:11px">${entries.length} 图</span>`;
     }
 
-    if (!entries.length) {
-      listEl.innerHTML = `<div class="wm-side-empty">${q ? "未筛选到匹配地图" : "当前大地图暂无直达点位"}</div>`;
-      return;
-    }
-
-    // Also include drill-down sub-regions at the top when not filtering
+    // Include drill-down sub-regions at the top when not filtering (essential for hub-only maps like WorldMap090!)
     const drillRows = (!q && wmRenderedLinks.length)
       ? wmRenderedLinks.map((lk) => `
           <button type="button" class="wm-pop-drill-btn" data-wm-goto="${lk.targetIdx}">🔍 进入「${esc(lk.label)}」细化大地图 →</button>
         `).join("")
       : "";
+
+    if (!entries.length && !drillRows) {
+      listEl.innerHTML = `<div class="wm-side-empty">${q ? "未筛选到匹配地图" : "当前大地图暂无直达点位"}</div>`;
+      return;
+    }
 
     const mapRows = entries.map(({ nd, spIdx }) => {
       const isFrom = state.routeFromId === nd.id;
@@ -5121,12 +5153,18 @@
           panY: wmPanY,
         };
         dragStart = null;
-        try { canvas.setPointerCapture(e.pointerId); } catch {}
+        for (const pid of activePtrs.keys()) {
+          try { canvas.setPointerCapture(pid); } catch {}
+        }
       } else if (wmZoom > 1) {
         dragStart = { x: e.clientX, y: e.clientY, panX: wmPanX, panY: wmPanY };
         try { canvas.setPointerCapture(e.pointerId); } catch {}
       }
     });
+
+    canvas.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2) e.preventDefault();
+    }, { passive: false });
 
     canvas.addEventListener("pointermove", (e) => {
       lastPointerType = e.pointerType || lastPointerType;
@@ -5202,8 +5240,14 @@
       if (activePtrs.size < 2) pinchStart = null;
       if (activePtrs.size === 0) dragStart = null;
     };
-    canvas.addEventListener("pointerup", endPtr);
-    canvas.addEventListener("pointercancel", endPtr);
+    const clearAllPtrs = () => {
+      activePtrs.clear();
+      pinchStart = null;
+      dragStart = null;
+    };
+    window.addEventListener("pointerup", endPtr);
+    window.addEventListener("pointercancel", endPtr);
+    window.addEventListener("blur", clearAllPtrs);
 
     canvas.addEventListener("mouseleave", () => {
       if (wmHoveredSpot || wmHoveredLink) {
@@ -5811,6 +5855,10 @@
   }
 
   function renderRouteResult({ preserveWmView = false } = {}) {
+    if (miniCanvasObserver) {
+      miniCanvasObserver.disconnect();
+      miniCanvasObserver = null;
+    }
     const box = $("#routeResultBox");
     if (!box || !navGraphData) return;
     lastRenderedRouteKey = `${state.routeFromId ?? ""}|${state.routeToId ?? ""}`;
@@ -6024,21 +6072,31 @@
     renderGeoTransitMap(activeRes);
   }
 
+  let routeRenderSeq = 0;
+
   async function renderRouteView() {
+    const seq = ++routeRenderSeq;
     const box = $("#routeResultBox");
     if (!navGraphData || !wmIndexData) {
-      if (box && !navGraphData) {
+      if (box && !navGraphData && !box.querySelector(".loading-box")) {
         box.innerHTML = `<div class="loading-box"><div class="spinner"></div><div>正在加载全服地图传送门网与 W 键世界大地图...</div></div>`;
       }
       try {
         await Promise.all([ensureNavGraph(), ensureWorldMapIndex()]);
       } catch (err) {
+        if (seq !== routeRenderSeq) return;
         if (box) box.innerHTML = `<div class="empty">导航数据加载失败：${esc(err.message)}</div>`;
         return;
       }
-      if (state.tab !== "route") return;
+      if (seq !== routeRenderSeq || state.tab !== "route") return;
     }
     syncRouteInputsFromState();
+    const active = document.activeElement;
+    if (active && (active.id === "routeFromInput" || active.id === "routeToInput")) {
+      const which = active.id === "routeFromInput" ? "from" : "to";
+      const isCommitted = active.value === (active.dataset.committed || "");
+      renderRouteDropdown(which, isCommitted ? "" : active.value);
+    }
     const curKey = `${state.routeFromId ?? ""}|${state.routeToId ?? ""}`;
     const keepView = Boolean(lastRenderedRouteKey && curKey === lastRenderedRouteKey);
     lastRenderedRouteKey = curKey;
@@ -6053,9 +6111,12 @@
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  let searchTimer = null;
+
   function closeAllModals(clearHash = true) {
     mapModalOpenSeq++;
     questModalOpenSeq++;
+    closeWmSpotPopover();
     $("#mapModal").classList.remove("open");
     $("#mobModal").classList.remove("open");
     $("#questModal").classList.remove("open");
@@ -6071,6 +6132,9 @@
 
   // ==================== NAVIGATION & VIEW SWITCH ====================
   function switchTab(tab, { carryQuery = null } = {}) {
+    clearTimeout(searchTimer);
+    if (state.tab !== tab) questModalOpenSeq++;
+    closeWmSpotPopover();
     state.tab = tab;
     if (carryQuery !== null && Object.prototype.hasOwnProperty.call(state.queries, tab)) {
       state.queries[tab] = carryQuery;
@@ -6099,7 +6163,6 @@
   // ==================== EVENT WIRING ====================
   function bindEvents() {
     // Per-tab contextual search
-    let searchTimer = null;
     const searchInput = $("#searchInput");
     const searchClear = $("#searchClear");
 
@@ -6525,6 +6588,18 @@
           }
         }
       });
+      const combo = inp.closest(".route-combo");
+      if (combo) {
+        combo.addEventListener("focusout", (e) => {
+          if (!e.relatedTarget || !combo.contains(e.relatedTarget)) {
+            const drop = $(dropSel);
+            if (drop) drop.hidden = true;
+            if (inp.value !== (inp.dataset.committed || "")) {
+              inp.value = inp.dataset.committed || "";
+            }
+          }
+        });
+      }
     };
     wireRouteInput(rFromIn, "from", "#routeFromDrop");
     wireRouteInput(rToIn, "to", "#routeToDrop");
@@ -6563,6 +6638,10 @@
       $$("#questAreaChips .chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       state.questArea = btn.dataset.qarea;
+      if (state.questArea && state.questScope === "event") {
+        state.questScope = "regular";
+        $$("#questScopeChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.qscope === "regular"));
+      }
       state.questLimit = 48;
       renderQuestsView();
     });
@@ -6681,6 +6760,8 @@
         closeWmSpotPopover();
         drawActiveWorldMapCanvas();
         updateWmIdleHoverTip();
+        $$("#routeResultBox .r-mini-canvas").forEach((c) => { delete c.dataset.hydrated; });
+        mountMiniPortalObservers();
       }
     });
   }
@@ -6741,7 +6822,7 @@
     try {
       const raw = window.__INDEX_PROMISE__
         ? await window.__INDEX_PROMISE__
-        : await fetch("./data/index.json").then((res) => {
+        : await fetch(withVer("./data/index.json")).then((res) => {
             if (!res.ok) throw new Error(`HTTP ${res.status} 加载 data/index.json 失败`);
             return res.json();
           });

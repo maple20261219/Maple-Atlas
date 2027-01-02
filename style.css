@@ -56,9 +56,10 @@ button, input, select {
 
 .q-vmap-pair {
   display: inline-flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 2px;
   border-radius: 9px;
   background: #fff;
@@ -125,16 +126,6 @@ button, input, select {
   letter-spacing: 0.2px;
 }
 
-.server-tag {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #f59e0b, #ea580c);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-}
-
 .brand-sub {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.78);
@@ -195,7 +186,7 @@ button, input, select {
   --tab-accent-ring: rgba(30, 58, 95, 0.14);
   position: sticky;
   top: 0;
-  z-index: 35;
+  z-index: 45;
   background: rgba(248, 250, 252, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -983,12 +974,6 @@ button, input, select {
   color: var(--ink);
 }
 
-.mob-card-id {
-  font-size: 11px;
-  color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
 .mob-stat-line {
   display: flex;
   flex-wrap: wrap;
@@ -1390,7 +1375,7 @@ button, input, select {
 .modal-mask {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 90;
   background: rgba(15, 23, 42, 0.58);
   backdrop-filter: blur(3px);
   display: none;
@@ -1432,6 +1417,11 @@ button, input, select {
   justify-content: space-between;
   gap: 10px;
   background: #f8fafc;
+}
+
+.modal-head-info {
+  flex: 1;
+  min-width: 0;
 }
 
 .modal-head-mob {
@@ -2599,22 +2589,6 @@ button, input, select {
   color: var(--ink);
 }
 
-.r-action-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: #e0f2fe;
-  color: #0369a1;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.r-step.is-shortcut .r-action-pill { background: #fef3c7; color: #92400e; }
-.r-step.is-fast .r-action-pill     { background: #d1fae5; color: #065f46; }
-.r-step.is-transit .r-action-pill  { background: #dbeafe; color: #1e40af; }
-
 .r-step-note {
   font-size: 12px;
   color: var(--ink-2);
@@ -3447,16 +3421,18 @@ button, input, select {
   position: absolute;
   left: 8px;
   top: 7px;
+  max-width: calc(100% - 16px);
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(15, 23, 42, 0.82);
   border: 1px solid rgba(148, 163, 184, 0.28);
   color: #e2e8f0;
   font-size: 10.5px;
   font-weight: 700;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   pointer-events: none;
 }
 
@@ -4160,6 +4136,14 @@ button, input, select {
   .modal-sheet { border-radius: 18px; max-height: 90vh; }
 }
 
+@media (min-width: 720px) and (max-width: 959.98px) {
+  .desktop-tabs { gap: 5px; }
+  .dtab { padding: 7px 6px; gap: 5px; justify-content: center; }
+  .dtab-ico { font-size: 16px; }
+  .dtab-txt b { font-size: 12.5px; }
+  .dtab-txt small { display: none; }
+}
+
 @media (min-width: 1024px) {
   /* Studio 2-Column WorldMap Cockpit: full-bleed WorldMap left + interactive Spot Directory right! */
   .wm-cockpit-body {
@@ -4170,7 +4154,8 @@ button, input, select {
 
   .wm-side-panel {
     display: flex;
-    max-height: 620px;
+    height: 0;
+    min-height: 100%;
   }
 
   .wm-canvas-stage {
