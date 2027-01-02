@@ -25,12 +25,17 @@
     ? `?v=${encodeURIComponent(window.__ATLAS_VER__)}`
     : "";
 
+  function withVer(url) {
+    if (!url || !BUILD_VER_QS || url.includes("?")) return url;
+    return `${url}${BUILD_VER_QS}`;
+  }
+
   const MOB_SKILL_META = {
     100: { name: "物攻提升", danger: false },
     101: { name: "魔攻提升", danger: false },
     102: { name: "物防提升", danger: false },
     103: { name: "魔防提升", danger: false },
-    105: { name: "吸血", danger: false },
+    105: { name: "吞噬回血", danger: true, icon: "🩸" },
     110: { name: "群体物攻↑", danger: false },
     111: { name: "群体魔攻↑", danger: false },
     112: { name: "群体物防↑", danger: false },
@@ -55,11 +60,11 @@
     136: { name: "恐惧/失明", danger: false },
     140: { name: "物理免疫", danger: true, icon: "🛡️" },
     141: { name: "魔法免疫", danger: true, icon: "🔮" },
-    142: { name: "物伤护盾", danger: false },
+    142: { name: "皮肤硬化", danger: false },
     143: { name: "物理反伤", danger: true, icon: "💥" },
     144: { name: "魔法反伤", danger: true, icon: "💥" },
     145: { name: "全伤反射", danger: true, icon: "💥" },
-    156: { name: "嘉年华削弱", danger: false },
+    156: { name: "移速提升", danger: false },
     170: { name: "瞬移", danger: false },
     200: { name: "召唤小怪", danger: false },
   };
@@ -131,8 +136,18 @@
 
   function getBossNavDestForMob(m) {
     if (!m || !DATA) return null;
+    // Exact mob ID matches first (disambiguates Future City / Tera Forest vs Neo Tokyo twins!)
+    if (m.id === 7220003) return { mapId: 240070203, label: "2099年深夜港口码头(未来之城)" };
+    if (m.id === 8220010) return { mapId: 240070303, label: "2215年遭到攻击的城区中心(未来之城)" };
+    if (m.id === 8220011) return { mapId: 240070403, label: "2216年变成废墟的城市地标(未来之城)" };
+    if (m.id === 8220012) return { mapId: 240070503, label: "2230年危险的塔画室(未来之城)" };
+    if (m.id === 8220013) return { mapId: 240070603, label: "2503年天空战舰船尾(未来之城)" };
+    if (m.id === 9400295) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
+    if (m.id === 4300013) return { mapId: 103040460, label: "废都广场 VIP区C区(摇滚之魂)" };
+    if (m.id === 8210013 || m.id === 8210014 || m.id === 8210015) return { mapId: 211060801, label: "狮子王之城 第四座塔楼" };
+
     const nm = m.n || "";
-    // Specific individual BOSS room targets first (more precise than group-level hub)
+    // Specific individual BOSS room targets (more precise than group-level hub)
     if (nm.includes("贝尔加莫特")) return { mapId: 802000211, label: "防御塔 贝尔加莫特" };
     if (nm.includes("再生都纳斯") || nm.includes("都纳斯组件")) return { mapId: 802000701, label: "核心商业区 都纳斯组件" };
     if (nm.includes("都纳斯")) return { mapId: 802000410, label: "高科区域 都纳斯" };
@@ -147,6 +162,7 @@
     if (nm.includes("第一座塔的阿尼")) return { mapId: 211060201, label: "第一座塔楼" };
     if (nm.includes("第二座塔的阿尼")) return { mapId: 211060401, label: "第二座塔楼" };
     if (nm.includes("第三座塔的阿尼")) return { mapId: 211060601, label: "第三座塔楼" };
+    if (nm.includes("摇滚之魂")) return { mapId: 103040460, label: "废都广场 VIP区C区(摇滚之魂)" };
     if (nm.includes("帕普拉图斯")) return { mapId: 220080001, label: "时间塔的本源(闹钟)" };
     if (nm.includes("皮亚奴斯")) return { mapId: 230040420, label: "皮亚奴斯洞穴" };
     if (nm.includes("武林妖僧")) return { mapId: 702060000, label: "少林秘室" };
@@ -166,7 +182,11 @@
     if (nm.includes("大海兽")) return { mapId: 240040401, label: "大海兽 峡谷" };
     if (nm.includes("皮埃尔")) return { mapId: 682000720, label: "皮埃尔的茶会" };
     if (nm.includes("暗黑龙王")) return { mapId: 240060200, label: "暗黑龙王洞穴" };
-    if (nm.includes("品克缤") || nm.includes("阿莉尔") || nm.includes("贤者所罗门") || nm.includes("贤者莱克斯") || nm.includes("胡ugin") || nm.includes("穆宁")) {
+    if (
+      nm.includes("品克缤") || nm.includes("阿莉尔") || nm.includes("女神雕像") ||
+      nm.includes("火鹰雕像") || nm.includes("冰鹰雕像") || nm.includes("贤者所罗门") ||
+      nm.includes("贤者莱克斯") || nm.includes("穆宁")
+    ) {
       return { mapId: 270050100, label: "神的黄昏" };
     }
     if (nm.includes("班·雷昂") || nm.includes("城堡石头人王")) return { mapId: 211070100, label: "班·雷昂接见室" };
@@ -200,7 +220,11 @@
     if (src.includes("时间神殿") || src.includes("神的黄昏") || src.includes("忘却的黄昏")) extra.push("品克缤 pb");
     if (src.includes("后悔之路") || src.includes("悔恨之路")) extra.push("悔恨之路 后悔之路 时间神殿");
     if (src.includes("生命之穴") || src.includes("龙之巢穴") || src.includes("龙林") || src.includes("暗黑龙王")) extra.push("黑龙 暗黑龙王 神木");
-    if (src.includes("遗留龙之巢穴") || src.includes("危险的龙之巢穴") || src.includes("龙之峡谷")) extra.push("骨龙 蛋龙 龙林");
+    if (
+      src.includes("被遗忘的龙之巢穴") || src.includes("死龙巢穴") ||
+      src.includes("遭破坏的龙之巢穴") || src.includes("危险的龙之巢穴") ||
+      src.includes("龙的峡谷") || src.includes("飞龙的峡谷")
+    ) extra.push("骨龙 蛋龙 龙林");
     if (src.includes("神木村") || src.includes("米纳尔森林")) extra.push("神木");
     if (src.includes("祭司之林")) extra.push("4转 四转 转职");
     if (src.includes("格瑞芬多")) extra.push("天鹰 boss");
@@ -346,8 +370,9 @@
   }
 
   function getMinimapUrlById(mapId, mmIdx) {
+    if (mmIdx == null || mmIdx < 0) return null;
     const rp = _rawPaths();
-    if (rp && rp.minimaps) return `${rp.minimaps}/${mapId}.png`;
+    if (rp && rp.minimaps) return withVer(`${rp.minimaps}/${mapId}.png`);
     return getAtlasUrlByIdx(mmIdx);
   }
 
@@ -358,7 +383,7 @@
     }
     const rp = _rawPaths();
     if (rp && rp.mobs) {
-      return `<span class="spr-box ${boxClass}"><img class="spr-raw-img" src="${esc(rp.mobs)}/${mob.id}.png" alt="${esc(mob.n)}" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'spr-fallback',textContent:'👾'}))" /></span>`;
+      return `<span class="spr-box ${boxClass}"><img class="spr-raw-img" src="${esc(withVer(`${rp.mobs}/${mob.id}.png`))}" alt="${esc(mob.n)}" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'spr-fallback',textContent:'👾'}))" /></span>`;
     }
     if (!mob.sp || !DATA.mob_atlases) {
       return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
@@ -368,7 +393,8 @@
     if (!atlas) {
       return `<span class="spr-box ${boxClass}"><span class="spr-fallback">👾</span></span>`;
     }
-    const [url, aw, ah] = Array.isArray(atlas) ? atlas : [atlas, 1024, 1024];
+    const [rawUrl, aw, ah] = Array.isArray(atlas) ? atlas : [atlas, 1024, 1024];
+    const url = withVer(rawUrl);
     const scale = Math.min(boxSize / sw, boxSize / sh, boxClass === "lg" ? 1.5 : 1.0);
     const dw = Math.max(1, Math.round(sw * scale));
     const dh = Math.max(1, Math.round(sh * scale));
@@ -446,13 +472,13 @@
     if (!mp || !DATA) return null;
     const rp = _rawPaths();
     if (rp && rp.minimaps && mp.mm != null) {
-      return `${rp.minimaps}/${mp.id}.png`;
+      return withVer(`${rp.minimaps}/${mp.id}.png`);
     }
     if (!DATA.mm_atlases) return null;
     const mmIdx = Array.isArray(mp.mm) ? mp.mm[0] : (typeof mp.mm === "number" ? mp.mm : null);
     if (mmIdx == null) return null;
     const entry = DATA.mm_atlases[mmIdx];
-    return entry ? (Array.isArray(entry) ? entry[0] : entry) : null;
+    return entry ? withVer(Array.isArray(entry) ? entry[0] : entry) : null;
   }
 
   const prefetchedMaps = new Set();
@@ -469,7 +495,7 @@
     const rp = _rawPaths();
     if (rp && rp.mobs) {
       for (const [mid] of mp.mobs || []) {
-        loadImageCached(`${rp.mobs}/${mid}.png`);
+        loadImageCached(withVer(`${rp.mobs}/${mid}.png`));
       }
       return;
     }
@@ -480,14 +506,14 @@
     }
     for (const aIdx of mobAtlases) {
       const entry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
-      if (entry) loadImageCached(Array.isArray(entry) ? entry[0] : entry);
+      if (entry) loadImageCached(withVer(Array.isArray(entry) ? entry[0] : entry));
     }
   }
 
   async function loadMapDetailByChunk(mapId, ck) {
     if (ck == null || ck < 0) return null;
     if (!chunkCache.has(ck)) {
-      const fname = `data/map_chunks/c_${String(ck).padStart(2, "0")}.json`;
+      const fname = withVer(`data/map_chunks/c_${String(ck).padStart(2, "0")}.json`);
       const p = fetch(fname)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -510,18 +536,24 @@
   function getAtlasUrlByIdx(mmIdx) {
     if (mmIdx == null || mmIdx < 0 || !DATA || !DATA.mm_atlases) return null;
     const entry = DATA.mm_atlases[mmIdx];
-    return entry ? (Array.isArray(entry) ? entry[0] : entry) : null;
+    return entry ? withVer(Array.isArray(entry) ? entry[0] : entry) : null;
   }
 
   async function loadMobBook() {
     if (mobBookData) return mobBookData;
     if (!mobBookPromise) {
       mobBookPromise = fetch(`data/mob_book.json${BUILD_VER_QS}`)
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}))
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
         .then((d) => {
           mobBookData = d || {};
           return mobBookData;
+        })
+        .catch(() => {
+          mobBookPromise = null;
+          return {};
         });
     }
     return mobBookPromise;
@@ -570,7 +602,7 @@
   async function loadQuestDetail(qObj) {
     const ck = qObj.ck;
     if (!questChunkCache.has(ck)) {
-      const fname = `data/quest_chunks/q_${String(ck).padStart(2, "0")}.json`;
+      const fname = withVer(`data/quest_chunks/q_${String(ck).padStart(2, "0")}.json`);
       const p = fetch(fname)
         .then((r) => {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -642,8 +674,10 @@
       let hasUndead = false;
       let weightedExp = 0;
       let totalCnt = 0;
+      let regWeightedExp = 0;
+      let regCnt = 0;
 
-      for (const [mid, cnt] of mp.mobs) {
+      for (const [mid, cnt, rc] of mp.mobs) {
         let accList = mobMapsAcc.get(mid);
         if (!accList) {
           accList = [];
@@ -657,15 +691,22 @@
         for (const w of mb._el.weak) weakSet.add(w);
         for (const r of mb._el.res) resOrImmSet.add(r);
         for (const im of mb._el.imm) resOrImmSet.add(im);
+        const effRc = rc != null ? rc : cnt;
         weightedExp += (mb.exp || 0) * cnt;
         totalCnt += cnt;
+        if (effRc > 0) {
+          regWeightedExp += (mb.exp || 0) * effRc;
+          regCnt += effRc;
+        }
       }
 
       mp._weakSet = weakSet;
       mp._resOrImmSet = resOrImmSet;
       mp._hasUndead = hasUndead;
-      mp._avgExp = totalCnt > 0 ? Math.round(weightedExp / totalCnt) : 0;
-      mp._totalExp = Math.round(weightedExp * (mp.mr || 1));
+      const expBase = regCnt > 0 ? regWeightedExp : weightedExp;
+      const cntBase = regCnt > 0 ? regCnt : totalCnt;
+      mp._avgExp = cntBase > 0 ? Math.round(expBase / cntBase) : 0;
+      mp._totalExp = Math.round(expBase * (mp.mr || 1));
       mp._mapSearch = `${mp.mn} ${mp.sn} ${mp._regLabel}${expandMapAliases(mp.sn, mp.mn, mp._regLabel)}`.toLowerCase();
       mp._mobSearch = mp.mobs.map(([mid]) => `${(mobById.get(mid) || {}).n || ""}`).join(" ").toLowerCase();
       mp._search = `${mp._mapSearch} ${mp._mobSearch}`;
@@ -903,6 +944,7 @@
         if (state.mapWeak) {
           if (state.mapWeak === "U") {
             if (!mp._hasUndead) continue;
+            if (state.mapAvoidResist && mp._resOrImmSet.has("H")) continue;
           } else {
             if (!mp._weakSet.has(state.mapWeak)) continue;
             if (state.mapAvoidResist && mp._resOrImmSet.has(state.mapWeak)) continue;
@@ -979,7 +1021,7 @@
     const maxShow = 4;
     const mobRows = orderedMobs.slice(0, maxShow).map(([mid, cnt, rc, mt]) => {
       const mb = mobById.get(mid);
-      const name = mb ? mb.n : `怪物_${mid}`;
+      const name = mb ? mb.n : "未知怪物";
       const isHit = isMobHit(mid, mb);
       const timeTag = mt > 0 ? `<span class="badge b-res">⏱${mt}s</span>` : mt < 0 ? `<span class="badge b-res">单次</span>` : "";
       return `
@@ -1053,6 +1095,16 @@
   }
 
   function renderMapsView() {
+    const avoidWrap = $("#mapAvoidWrap");
+    const avoidInput = $("#mapAvoidResist");
+    if (avoidWrap && avoidInput) {
+      const hasWeak = Boolean(state.mapWeak);
+      avoidInput.disabled = !hasWeak;
+      avoidWrap.style.opacity = hasWeak ? "" : "0.48";
+      avoidWrap.title = hasWeak
+        ? "勾选后排除图内存在对应属性抗性/免疫怪的地图"
+        : "请先在上方「克制」栏选择一种属性后再勾选";
+    }
     const { items, autoExpanded } = filterMaps();
     const total = items.length;
     const shown = items.slice(0, state.mapLimit);
@@ -1378,18 +1430,27 @@
       if (!state.finderIncludeCustom && (mp.cat === "custom" || mp.cat === "hidden")) continue;
       if (mp.rc < 4) continue;
 
-      // Evaluate each mob in this map
+      // Evaluate each mob in this map (use regular spawns only; prevent high-level maps with 1 stray low-level mob)
       let inRangeSpawns = 0;
+      let overLevelSpawns = 0;
+      let inRangeWeakSpawns = 0;
       let weakSpawns = 0;
       let resistSpawns = 0;
       let immSpawns = 0;
       let hasDangerousImm = false;
       let weightedExp = 0;
+      let inRangeLvSum = 0;
 
       for (const [mid, cnt, rc] of mp.mobs) {
         const mb = mobById.get(mid);
         if (!mb || rc <= 0) continue;
-        if (mb.lv >= minLv && mb.lv <= maxLv) inRangeSpawns += rc;
+        const inRange = mb.lv >= minLv && mb.lv <= maxLv;
+        if (inRange) {
+          inRangeSpawns += rc;
+          inRangeLvSum += mb.lv * rc;
+        } else if (mb.lv > maxLv) {
+          overLevelSpawns += rc;
+        }
         if (mb._hasPhyImm || mb._hasMagImm || mb._hasReflect) hasDangerousImm = true;
 
         let isWeak = false;
@@ -1405,28 +1466,40 @@
         if (preset.isPhys) {
           const pv = mb._el.map.P;
           if (pv === 2) isRes = true;
-          if (pv === 1 || mb._hasPhyImm) isImm = true;
+          if (pv === 1 || mb._hasPhyImm) {
+            isImm = true;
+            isWeak = false; // Physical-immune monster cannot be hit even with elemental charge
+          }
         }
 
-        if (isWeak) weakSpawns += rc;
+        if (isWeak) {
+          weakSpawns += rc;
+          if (inRange) inRangeWeakSpawns += rc;
+        }
         if (isRes && !isWeak) resistSpawns += rc;
         if (isImm && !isWeak) immSpawns += rc;
-        weightedExp += mb.exp * rc * (isWeak ? 1.45 : isImm ? 0.1 : isRes ? 0.55 : 1.0);
+        if (inRange) {
+          weightedExp += mb.exp * rc * (isWeak ? 1.45 : isImm ? 0.1 : isRes ? 0.55 : 1.0);
+        }
       }
 
       if (inRangeSpawns <= 0) continue;
+      if (span < 999) {
+        if (inRangeSpawns / mp.rc < 0.4) continue;
+        if (overLevelSpawns / mp.rc > 0.35) continue;
+      }
       if (state.finderNoImmSkill && hasDangerousImm) continue;
       if (state.finderAvoidResist && (immSpawns > 0 || resistSpawns / mp.rc > 0.25)) continue;
 
       const weakRatio = mp.rc > 0 ? weakSpawns / mp.rc : 0;
-      if (!preset.isPhys && preset.weak.length > 0 && weakSpawns === 0) continue;
+      if (!preset.isPhys && preset.weak.length > 0 && inRangeWeakSpawns === 0) continue;
 
-      // Level closeness bonus
-      const avgLv = (mp.lv0 + mp.lv1) / 2;
+      // Level closeness bonus based on actual in-range spawn weighted average level
+      const avgLv = inRangeLvSum / inRangeSpawns;
       const lvDiff = Math.abs(avgLv - lv);
       const lvFactor = Math.max(0.45, 1.15 - lvDiff * 0.025);
       const effExp = weightedExp * (mp.mr || 1);
-      const score = effExp * (1 + weakRatio * 1.1) * lvFactor * Math.sqrt(Math.min(mp.rc, 50));
+      const score = effExp * (1 + weakRatio * 1.1) * lvFactor * Math.sqrt(Math.min(inRangeSpawns, 50));
 
       scored.push({ mp, score, weakRatio, weakSpawns, effExp });
     }
@@ -1493,7 +1566,7 @@
         <button type="button" class="legend-pill${isHl ? " active" : ""}" data-legend-mob="${mid}">
           <span class="legend-dot" style="background:${col}"></span>
           ${renderSpriteHtml(mb, "xs")}
-          <span>${esc(mb ? mb.n : "怪物_" + mid)} ×${cnt}</span>
+          <span>${esc(mb ? mb.n : "未知怪物")} ×${cnt}</span>
         </button>
       `;
     }).join("");
@@ -1511,7 +1584,7 @@
               <span class="legend-dot" style="background:${col}"></span>
               ${renderSpriteHtml(mb, "sm")}
               <div>
-                <div style="font-weight:700;color:#0f172a">${esc(mb ? mb.n : "怪物_" + mid)}</div>
+                <div style="font-weight:700;color:#0f172a">${esc(mb ? mb.n : "未知怪物")}</div>
                 <div style="font-size:11px;color:#64748b">${esc(formatMobTime(mt))}</div>
               </div>
             </div>
@@ -2165,6 +2238,7 @@
       this.mmAtlasImg = null;
       this.mobAtlasImgs = new Map();
       this.rawMobImgs = new Map();
+      this._destroyed = false;
 
       this.bounds = this._computeBounds();
       this._resize();
@@ -2175,13 +2249,14 @@
       if (detail.mm) {
         let mmUrl = null;
         if (rp && rp.minimaps && mapObj && mapObj.id != null) {
-          mmUrl = `${rp.minimaps}/${mapObj.id}.png`;
+          mmUrl = withVer(`${rp.minimaps}/${mapObj.id}.png`);
         } else if (DATA.mm_atlases && detail.mm.a != null && DATA.mm_atlases[detail.mm.a]) {
           const atlasEntry = DATA.mm_atlases[detail.mm.a];
-          mmUrl = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+          mmUrl = withVer(Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry);
         }
         if (mmUrl) {
           loadImageCached(mmUrl).then((img) => {
+            if (this._destroyed) return;
             this.mmAtlasImg = img;
             this.draw();
           });
@@ -2194,11 +2269,10 @@
           const mobIds = new Set();
           for (const [mid] of (mapObj && mapObj.mobs) || []) mobIds.add(mid);
           for (const mid of mobIds) {
-            loadImageCached(`${rp.mobs}/${mid}.png`).then((img) => {
-              if (img) {
-                this.rawMobImgs.set(mid, img);
-                this.draw();
-              }
+            loadImageCached(withVer(`${rp.mobs}/${mid}.png`)).then((img) => {
+              if (this._destroyed || !img) return;
+              this.rawMobImgs.set(mid, img);
+              this.draw();
             });
           }
         } else {
@@ -2210,12 +2284,11 @@
           for (const aIdx of neededAtlases) {
             const atlasEntry = DATA.mob_atlases && DATA.mob_atlases[aIdx];
             if (!atlasEntry) continue;
-            const url = Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry;
+            const url = withVer(Array.isArray(atlasEntry) ? atlasEntry[0] : atlasEntry);
             loadImageCached(url).then((img) => {
-              if (img) {
-                this.mobAtlasImgs.set(aIdx, img);
-                this.draw();
-              }
+              if (this._destroyed || !img) return;
+              this.mobAtlasImgs.set(aIdx, img);
+              this.draw();
             });
           }
         }
@@ -2353,30 +2426,37 @@
         }
       }
 
-      // Test route NPC/Ride/Mirror beacon in portalOnly mode
+      // Test route NPC/Ride/Mirror beacon FIRST with full 24px priority in portalOnly mode
       if (this.portalOnly && this.routeContext && this.routeContext.outIsNpc && this.routeContext.outCoord) {
         const [nx, ny] = this.w2s(this.routeContext.outCoord[0], this.routeContext.outCoord[1]);
         const ncy = ny - 11;
         const nd2 = (nx - sx) ** 2 + (ncy - sy) ** 2;
-        if (nd2 < 24 * 24 && nd2 < bestD2) {
-          bestD2 = nd2;
-          best = { kind: "npc", data: this.routeContext };
+        if (nd2 < 24 * 24) {
+          return { kind: "npc", idx: -1, data: this.routeContext };
         }
       }
 
-      // Test portals (square doorway bounds centered above foothold)
+      // Test portals (square doorway bounds centered above foothold; prioritize route entry/exit doors)
       if (this.layers.portals) {
         const portals = this.detail.p || [];
+        const routeRoles = this.routeContext ? _classifyRoutePortals(this.detail, this.routeContext).roles : null;
+        let bestRoute = null;
+        let bestRouteD2 = 22 * 22;
         for (let i = 0; i < portals.length; i++) {
           const p = portals[i];
           const [px, py] = this.w2s(p[0], p[1]);
           const cy = py - 8;
           const d2 = (px - sx) ** 2 + (cy - sy) ** 2;
+          if (routeRoles && routeRoles[i] !== "other" && d2 < bestRouteD2) {
+            bestRouteD2 = d2;
+            bestRoute = { kind: "portal", idx: i, data: p };
+          }
           if (d2 < bestD2) {
             bestD2 = d2;
             best = { kind: "portal", idx: i, data: p };
           }
         }
+        if (bestRoute) return bestRoute;
       }
       return best;
     }
@@ -2392,7 +2472,10 @@
           if (hasIn) tips.push(`<b>🟢 绿色方块 = 进图入口</b>`);
           if (isNpc) tips.push(`<b>🟣 紫色发光圆点 = ${esc(rc.outNpcLabel || "乘车/传送NPC")}</b>`);
           else if (hasOutPortal) tips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
-          else if (rc && !rc.isDest) tips.push(`<b>⚡ 本步直接使用回城卷/快捷传送</b>`);
+          else if (rc && !rc.isDest) {
+            const scTxt = rc.outScrollLabel || (rc.nextMapName ? `使用回城卷/快捷传送 → ${rc.nextMapName}` : "使用回城卷/快捷传送");
+            tips.push(`<b>📜 本步快捷操作：${esc(scTxt)}</b>`);
+          }
           tips.push(`其余无关传送门已淡化`);
           this.infoBar.innerHTML = `<span>💡 ${tips.join(" · ")}；点击任意点位或传送门可查看去向。</span>`;
         } else {
@@ -2415,7 +2498,7 @@
         const mb = mobById.get(mid);
         const col = this.mobColorMap.get(mid) || "#38bdf8";
         this.infoBar.innerHTML = `
-          <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "怪物_" + mid)}</b>${mb ? " Lv." + mb.lv : ""} (点位 #${hit.idx + 1})</span>
+          <span><span class="legend-dot" style="background:${col};display:inline-block;vertical-align:middle;margin-right:4px"></span><b>${esc(mb ? mb.n : "未知怪物")}</b>${mb ? " Lv." + mb.lv : ""} (点位 #${hit.idx + 1})</span>
           <span>坐标 <b>(${x}, ${cy})</b></span>
           <span>${esc(formatMobTime(mt))}${hide ? " · 初始隐藏" : ""}</span>
         `;
@@ -2423,7 +2506,7 @@
         const [px, py, pt, tm, pn, tLabel] = hit.data;
         const targetMap = mapById.get(tm);
         const targetNav = navNodes.get(tm);
-        const destName = tLabel || (targetNav ? targetNav.mn : "") || (tm !== 999999999 ? "地图 " + tm : "特殊光门");
+        const destName = tLabel || (targetNav ? targetNav.mn : "") || (tm !== 999999999 ? "未知地图" : "特殊光门");
         const jumpHtml = (!this.portalOnly && targetMap)
           ? `<button type="button" class="portal-jump-btn" data-jump-map="${tm}">前往该图点位 →</button>`
           : "";
@@ -2436,6 +2519,7 @@
     }
 
     destroy() {
+      this._destroyed = true;
       if (this._onWinMove) window.removeEventListener("mousemove", this._onWinMove);
       if (this._onWinUp) window.removeEventListener("mouseup", this._onWinUp);
       this._onWinMove = null;
@@ -2447,10 +2531,17 @@
       let moved = false;
       let lastX = 0, lastY = 0;
       let pinchDist = 0;
+      let lastTouchTapTs = 0;
 
       const getLocal = (clientX, clientY) => {
         const r = this.canvas.getBoundingClientRect();
         return [clientX - r.left, clientY - r.top];
+      };
+
+      const isSameHit = (a, b) => {
+        if (!a && !b) return true;
+        if (!a || !b) return false;
+        return a.kind === b.kind && a.idx === b.idx;
       };
 
       this.canvas.addEventListener("wheel", (e) => {
@@ -2489,7 +2580,7 @@
         if (dragging) return;
         const [sx, sy] = getLocal(e.clientX, e.clientY);
         const hit = this._hitTest(sx, sy);
-        if (hit !== this.hovered) {
+        if (!isSameHit(hit, this.hovered)) {
           this.hovered = hit;
           this.canvas.style.cursor = hit ? "pointer" : "grab";
           if (!this.selected) this._updateInfoBar(hit);
@@ -2497,8 +2588,17 @@
         }
       });
 
+      this.canvas.addEventListener("mouseleave", () => {
+        if (this.hovered) {
+          this.hovered = null;
+          this.canvas.style.cursor = "grab";
+          if (!this.selected) this._updateInfoBar(null);
+          this.draw();
+        }
+      });
+
       this.canvas.addEventListener("click", (e) => {
-        if (moved) return;
+        if (moved || Date.now() - lastTouchTapTs < 450) return;
         const [sx, sy] = getLocal(e.clientX, e.clientY);
         const hit = this._hitTest(sx, sy);
         this.selected = hit;
@@ -2515,6 +2615,7 @@
           lastY = e.touches[0].clientY;
         } else if (e.touches.length === 2) {
           dragging = false;
+          moved = true;
           pinchDist = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
@@ -2534,6 +2635,7 @@
           lastY = e.touches[0].clientY;
           this.draw();
         } else if (e.touches.length === 2) {
+          moved = true;
           const d = Math.hypot(
             e.touches[0].clientX - e.touches[1].clientX,
             e.touches[0].clientY - e.touches[1].clientY
@@ -2550,6 +2652,7 @@
 
       this.canvas.addEventListener("touchend", (e) => {
         if (!moved && e.changedTouches.length === 1 && e.touches.length === 0) {
+          lastTouchTapTs = Date.now();
           const [sx, sy] = getLocal(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
           const hit = this._hitTest(sx, sy);
           this.selected = hit;
@@ -2785,6 +2888,13 @@
   }
 
   // ==================== MODAL 1B: ROUTE PORTAL NAVIGATION MODAL (PORTALS ONLY, NO MONSTERS) ====================
+  function formatNonPortalArrival(prevEdge) {
+    if (!prevEdge || !prevEdge.label) return "快捷抵达";
+    const head = prevEdge.label.split("→")[0].trim();
+    if (!head) return "快捷抵达";
+    return /抵达|到达|直达/.test(head) ? head : `${head}抵达`;
+  }
+
   async function openRouteMapModal(stepIdx) {
     const stop = activeRouteStops[stepIdx];
     if (!stop) return;
@@ -2812,13 +2922,13 @@
 
     const prevNode = stop.fromMapId != null ? navNodes.get(stop.fromMapId) : null;
     const nextNode = stop.toMapId != null ? navNodes.get(stop.toMapId) : null;
-    const prevRideTag = stop.prevEdge && stop.prevEdge.label ? stop.prevEdge.label.split("→")[0].trim() : "快捷抵达";
+    const prevRideTag = formatNonPortalArrival(stop.prevEdge);
     const inTagCls = stop.isStart ? "is-start" : stop.hasInPortal ? "is-in" : "is-start";
     const inText = stop.isStart
       ? "🚩 本路线起点"
       : stop.hasInPortal
         ? `🟢 进图：${stop.inLabel || "入口"}（从 ${prevNode ? prevNode.mn : "上一图"} 来）`
-        : `${prevRideTag}抵达本图（自 ${prevNode ? prevNode.mn : "上一图"}）`;
+        : `${prevRideTag}（自 ${prevNode ? prevNode.mn : "上一图"}）`;
     const outText = stop.isDest
       ? "🏁 已抵达本次路线终点"
       : stop.hasOutPortal
@@ -2827,11 +2937,14 @@
           : `🟠 出口：${stop.edge.label}`)
         : `${stop.edge.label}`;
 
+    const outScrollLabel = (!stop.isDest && !stop.hasOutPortal && !stop.hasOutNpc && stop.edge)
+      ? stop.edge.label
+      : "";
     const initTips = [];
     if (stop.hasInPortal) initTips.push(`<b>🟢 绿色方块 = 进图入口</b>`);
     if (stop.hasOutNpc) initTips.push(`<b>🟣 紫色发光圆点 = ${esc(stop.outNpcLabel || "乘车/传送NPC")}</b>`);
     else if (stop.hasOutPortal) initTips.push(`<b>🟠 橙色发光方块 = 下一图出口</b>`);
-    else if (!stop.isDest) initTips.push(`<b>⚡ 本步直接使用回城卷/快捷传送</b>`);
+    else if (!stop.isDest) initTips.push(`<b>📜 本步快捷操作：${esc(outScrollLabel || "使用回城卷/快捷传送")}</b>`);
     initTips.push(`其余无关传送门已淡化`);
 
     const body = $("#mapModalBody");
@@ -2904,11 +3017,12 @@
       prevMapId: stop.hasInPortal ? stop.fromMapId : null,
       prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
       nextMapId: stop.hasOutPortal ? stop.toMapId : null,
-      nextMapName: (stop.hasOutPortal || stop.hasOutNpc) && nextNode ? nextNode.mn : "",
+      nextMapName: (stop.hasOutPortal || stop.hasOutNpc || outScrollLabel) && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
       outIsNpc: Boolean(stop.hasOutNpc),
       outNpcLabel: stop.outNpcLabel || "",
+      outScrollLabel,
       isStart: stop.isStart,
       isDest: stop.isDest,
     };
@@ -3042,7 +3156,7 @@
     let skillsHtml = "";
     if (m.sk && m.sk.length) {
       const chips = m.sk.map(([sid, dur]) => {
-        const meta = MOB_SKILL_META[sid] || { name: `技能 #${sid}`, danger: false };
+        const meta = MOB_SKILL_META[sid] || { name: "特殊技能", danger: false };
         const durTxt = dur > 0 ? ` (${dur}s)` : "";
         return `<span class="badge ${meta.danger ? "b-danger" : "b-reg"}">${meta.icon ? meta.icon + " " : ""}${esc(meta.name)}${durTxt}</span>`;
       }).join("");
@@ -3381,10 +3495,11 @@
     }
 
     // Step 1: Accept Quest
+    const startNavOk = Boolean(det.sm_id && det.sm_nav === 1 && (!navGraphData || navNodes.has(det.sm_id)));
     const startMapBtn = det.sm_id
       ? [
           mapById.has(det.sm_id) ? `<button type="button" class="mini-map-link" data-jump-map="${det.sm_id}">🗺️ 看点位</button>` : "",
-          `<button type="button" class="route-cta-btn" data-route-to="${det.sm_id}">🧭 怎么去</button>`,
+          startNavOk ? `<button type="button" class="route-cta-btn" data-route-to="${det.sm_id}">🧭 怎么去</button>` : "",
         ].filter(Boolean).join(" ")
       : "";
     const startNpcText = q.sn
@@ -3512,10 +3627,12 @@
     const endNpcName = q.en || q.sn;
     const endMapName = q.em || q.sm;
     const endMapId = det.em_id || det.sm_id;
+    const endNavFlag = det.em_id ? det.em_nav : det.sm_nav;
+    const endNavOk = Boolean(endMapId && endNavFlag === 1 && (!navGraphData || navNodes.has(endMapId)));
     const endMapBtn = endMapId
       ? [
           mapById.has(endMapId) ? `<button type="button" class="mini-map-link" data-jump-map="${endMapId}">🗺️ 看点位</button>` : "",
-          `<button type="button" class="route-cta-btn" data-route-to="${endMapId}">🧭 怎么去</button>`,
+          endNavOk ? `<button type="button" class="route-cta-btn" data-route-to="${endMapId}">🧭 怎么去</button>` : "",
         ].filter(Boolean).join(" ")
       : "";
     const endDesc = endNpcName
@@ -3581,11 +3698,17 @@
     if (wmIndexData) return wmIndexData;
     if (!wmIndexPromise) {
       wmIndexPromise = fetch(`data/worldmaps/wm_index.json${BUILD_VER_QS}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
         .then((d) => {
           wmIndexData = d;
           return wmIndexData;
+        })
+        .catch(() => {
+          wmIndexPromise = null;
+          return null;
         });
     }
     return wmIndexPromise;
@@ -3749,16 +3872,27 @@
     }).join("");
   }
 
+  function formatCommittedRouteLabel(n) {
+    if (!n) return "";
+    return n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
+  }
+
   function syncRouteInputsFromState() {
     const fi = $("#routeFromInput");
     const ti = $("#routeToInput");
     if (fi && state.routeFromId != null && navNodes.has(state.routeFromId)) {
-      const n = navNodes.get(state.routeFromId);
-      fi.value = n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
+      const lbl = formatCommittedRouteLabel(navNodes.get(state.routeFromId));
+      fi.value = lbl;
+      fi.dataset.committed = lbl;
+    } else if (fi && state.routeFromId == null) {
+      fi.dataset.committed = "";
     }
     if (ti && state.routeToId != null && navNodes.has(state.routeToId)) {
-      const n = navNodes.get(state.routeToId);
-      ti.value = n.sn && n.sn !== n.mn ? `${n.mn} (${n.sn})` : n.mn;
+      const lbl = formatCommittedRouteLabel(navNodes.get(state.routeToId));
+      ti.value = lbl;
+      ti.dataset.committed = lbl;
+    } else if (ti && state.routeToId == null) {
+      ti.dataset.committed = "";
     }
     $$("#routeModeGroup .rm-btn").forEach((b) => b.classList.toggle("active", b.dataset.rmode === state.routeMode));
     $$(".rt-btn, .wm-mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.rtarget === state.routePickTarget));
@@ -3880,6 +4014,9 @@
       pop.innerHTML = "";
     }
     if (mask) mask.hidden = true;
+    if (!document.querySelector(".modal-mask.open")) {
+      document.body.style.overflow = "";
+    }
   }
 
   function applyWmZoomTransform() {
@@ -4032,22 +4169,47 @@
 
     const detailMap = wmIndexData.detail || {};
     const masterMap = wmIndexData.master || {};
+    const mapsMeta = wmIndexData.maps;
+
+    const hasTransitBetween = (fromStopIdx, toStopIdx) => {
+      for (let k = fromStopIdx + 1; k <= toStopIdx; k++) {
+        const s = stops[k];
+        if (s && s.prevEdge && s.prevEdge.kind >= 3) return true;
+      }
+      return false;
+    };
+
+    // Walk parent chain up to top-level regional WorldMap directly under Master (idx 0)
+    const getTopRegionRoot = (wmIdx) => {
+      let cur = wmIdx;
+      let guard = 0;
+      while (cur > 0 && guard++ < 8) {
+        const p = mapsMeta[cur] ? mapsMeta[cur][4] : -1;
+        if (p == null || p <= 0) break;
+        cur = p;
+      }
+      return cur;
+    };
 
     // 1. Per-regional WorldMap polyline points
     const regOrder = [];
+    const topRegionRoots = new Set();
     for (let i = 0; i < stops.length; i++) {
       const st = stops[i];
       const hit = detailMap[String(st.mapId)];
       if (!hit) continue;
       const [wmIdx, px, py] = hit;
+      topRegionRoots.add(getTopRegionRoot(wmIdx));
       if (!wmRoutePointsByIdx.has(wmIdx)) {
         wmRoutePointsByIdx.set(wmIdx, []);
         regOrder.push(wmIdx);
       }
       const arr = wmRoutePointsByIdx.get(wmIdx);
       const nd = navNodes.get(st.mapId);
-      const isTransitFromPrev = Boolean(st.prevEdge && st.prevEdge.kind >= 3);
       const prev = arr[arr.length - 1];
+      const isTransitFromPrev = prev
+        ? (i - prev.endStopIdx > 1 || hasTransitBetween(prev.endStopIdx, i))
+        : Boolean(st.prevEdge && st.prevEdge.kind >= 3);
       if (prev && prev.px === px && prev.py === py) {
         prev.endStopIdx = i;
         prev.isDest = prev.isDest || st.isDest;
@@ -4075,8 +4237,10 @@
       if (!hit) continue;
       const [px, py] = hit;
       const nd = navNodes.get(st.mapId);
-      const isTransitFromPrev = Boolean(st.prevEdge && st.prevEdge.kind >= 3);
       const prev = masterPts[masterPts.length - 1];
+      const isTransitFromPrev = prev
+        ? (i - prev.endStopIdx > 1 || hasTransitBetween(prev.endStopIdx, i))
+        : Boolean(st.prevEdge && st.prevEdge.kind >= 3);
       if (prev && prev.px === px && prev.py === py) {
         prev.endStopIdx = i;
         prev.isDest = prev.isDest || st.isDest;
@@ -4097,7 +4261,7 @@
     }
 
     const masterMeta = wmIndexData.maps[0];
-    const isMultiRegion = regOrder.length >= 2 || masterPts.length >= 2;
+    const isMultiRegion = topRegionRoots.size >= 2;
     if (isMultiRegion && masterMeta && masterMeta[0] === "WorldMap" && masterPts.length >= 2) {
       wmRoutePointsByIdx.set(0, masterPts);
       wmRouteOrder.push(0);
@@ -4220,9 +4384,11 @@
 
   function _getWmImgUrl(wmKey) {
     const rp = _rawPaths();
-    return (rp && rp.worldmaps)
-      ? `${rp.worldmaps}/${wmKey}.png`
-      : `data/worldmaps/${wmKey}.webp`;
+    return withVer(
+      (rp && rp.worldmaps)
+        ? `${rp.worldmaps}/${wmKey}.png`
+        : `data/worldmaps/${wmKey}.webp`
+    );
   }
 
   function _drawFastWmPill(ctx, cx, cy, text, bgFill, strokeCol, textCol, fontPx, cssW, cssH) {
@@ -4741,6 +4907,7 @@
     `;
     pop.hidden = false;
     if (mask) mask.hidden = !isMobileSheet;
+    if (isMobileSheet) document.body.style.overflow = "hidden";
 
     if (!isMobileSheet) {
       // Desktop floating popover anchored cleanly next to the zoomed screen coordinate of the spot
@@ -4870,6 +5037,7 @@
 
       if (activePtrs.size === 2 && pinchStart) {
         e.preventDefault();
+        closeWmSpotPopover();
         const pts = Array.from(activePtrs.values());
         const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
         const newZ = Math.max(1, Math.min(3.2, pinchStart.zoom * (dist / pinchStart.dist)));
@@ -4884,7 +5052,10 @@
       if (dragStart && wmZoom > 1) {
         const dx = e.clientX - dragStart.x;
         const dy = e.clientY - dragStart.y;
-        if (Math.hypot(dx, dy) > 4) wmDragMoved = true;
+        if (Math.hypot(dx, dy) > 4) {
+          wmDragMoved = true;
+          closeWmSpotPopover();
+        }
         wmPanX = dragStart.panX + dx;
         wmPanY = dragStart.panY + dy;
         applyWmZoomTransform();
@@ -4948,6 +5119,7 @@
     stage.addEventListener("wheel", (e) => {
       if (!e.ctrlKey && wmZoom <= 1) return;
       e.preventDefault();
+      closeWmSpotPopover();
       const r = stage.getBoundingClientRect();
       zoomWmAt(e.deltaY < 0 ? 1.22 : 1 / 1.22, e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
@@ -5048,11 +5220,12 @@
       prevMapId: stop.hasInPortal ? stop.fromMapId : null,
       prevMapName: stop.hasInPortal && prevNode ? prevNode.mn : "",
       nextMapId: stop.hasOutPortal ? stop.toMapId : null,
-      nextMapName: (stop.hasOutPortal || stop.hasOutNpc) && nextNode ? nextNode.mn : "",
+      nextMapName: (stop.hasOutPortal || stop.hasOutNpc || outScrollLabel) && nextNode ? nextNode.mn : "",
       inCoord: stop.inCoord,
       outCoord: stop.outCoord,
       outIsNpc: Boolean(stop.hasOutNpc),
       outNpcLabel: stop.outNpcLabel || "",
+      outScrollLabel,
       isStart: stop.isStart,
       isDest: stop.isDest,
     };
@@ -5148,12 +5321,12 @@
     }
 
     const badgeIdx = stop.isDest ? "终" : String(stopIdx + 1);
-    const prevRideTag = stop.prevEdge && stop.prevEdge.label ? stop.prevEdge.label.split("→")[0].trim() : "快捷抵达";
+    const prevRideTag = formatNonPortalArrival(stop.prevEdge);
     const inTagHtml = stop.isStart
       ? `<span class="r-io-tag is-start">🚩 起点出发</span>`
       : stop.hasInPortal
         ? `<span class="r-io-tag is-in">🟢 进图：${esc(stop.inLabel || "入口")}（从 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`
-        : `<span class="r-io-tag is-start">${esc(prevRideTag)}抵达（自 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`;
+        : `<span class="r-io-tag is-start">${esc(prevRideTag)}（自 ${esc(prevNode ? prevNode.mn : "上一图")}）</span>`;
 
     let outTagHtml = "";
     if (stop.isDest) {
@@ -5168,12 +5341,14 @@
     }
 
     const hasDetail = nd && nd.ck >= 0;
+    const isScrollOrItemOut = Boolean(!stop.isDest && ed && !stop.hasOutPortal && !stop.hasOutNpc);
     const hasAnyMarker = stop.hasInPortal || stop.hasOutPortal || stop.hasOutNpc;
     const showMiniCanvas = state.routeShowStepMaps && hasDetail && hasAnyMarker;
     const miniChips = [];
     if (stop.hasInPortal) miniChips.push(`<span>🟢 进</span>`);
     if (stop.hasOutNpc) miniChips.push(`<span>🟣 乘车/传送点</span>`);
     else if (stop.hasOutPortal) miniChips.push(`<span>🟠 出</span>`);
+    else if (isScrollOrItemOut) miniChips.push(`<span>📜 本图使用回城卷/道具</span>`);
     miniChips.push(`<span style="opacity:0.65">其余门已淡化</span>`);
 
     const miniMapHtml = showMiniCanvas ? `
@@ -5185,7 +5360,7 @@
     ` : "";
 
     const zoomBtn = hasDetail
-      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">${stop.hasOutNpc ? "📍 看乘车/传送点" : hasAnyMarker ? "🚪 看传送门图" : "🗺️ 看地图"}</button>`
+      ? `<button type="button" class="mini-map-link" data-route-step="${stopIdx}">${stop.hasOutNpc ? "📍 看乘车/传送点" : stop.hasOutPortal ? "🚪 看传送门图" : isScrollOrItemOut ? "📜 看本图位置" : "🗺️ 看地图"}</button>`
       : "";
 
     return `
@@ -5253,12 +5428,14 @@
   function getGeoZoneId(mapId) {
     const id = Number(mapId);
     if (id < 100000 || (id >= 1000000 && id < 2000000)) return "rainbow";
+    if (id >= 110000000 && id < 150000000) return null; // 圣地 (110/130M) & 里恩 (140M) — 独立岛屿
     if ((id >= 10006000 && id < 10007000) || (id >= 100000000 && id < 200000000)) return "victoria";
     if (id >= 200081500 && id <= 200082399) return "elnath"; // 通天塔 7层~地下2层 (雪域势力范围)
     if (id >= 200000000 && id < 210000000) return "orbis";
     if ((id >= 211000000 && id < 220000000) || (id >= 280000000 && id < 281000000)) return "elnath";
     if (id >= 220000000 && id < 221000000) return "ludi";
     if (id >= 221000000 && id < 222000000) return "omega";
+    if (id >= 222020200 && id <= 222020499) return "ludi"; // 赫丽奥斯塔 99~100层 & 时间控制室 (属玩具城侧)
     if (id >= 222000000 && id < 223000000) return "kft";
     if (id >= 230000000 && id < 240000000) return "aqua";
     if (id >= 240000000 && id < 250000000) return "leafre";
@@ -5267,8 +5444,28 @@
     if (id >= 260000000 && id < 261000000) return "ariant";
     if (id >= 261000000 && id < 262000000) return "magatia";
     if (id >= 270000000 && id < 280000000) return "tot";
-    if (id >= 300000000 && id < 310000000) return "ludi";
-    return null; // Overseas / special zones (Japan, Singapore, NLC, Heliseum, Shaolin, etc.)
+    return null; // 艾琳森林 (300M) / 赫里希安 (400-401M) / 海外与次元世界
+  }
+
+  function getGeoRegionLabel(mapId) {
+    const zId = getGeoZoneId(mapId);
+    if (zId) {
+      const z = GEO_ZONE_BY_ID.get(zId);
+      return z ? z.name : zId;
+    }
+    const id = Number(mapId);
+    if ((id >= 110000000 && id < 111000000) || (id >= 130000000 && id < 131000000)) return "圣地";
+    if (id >= 140000000 && id < 141000000) return "里恩";
+    if (id >= 300000000 && id < 310000000) return "艾琳森林";
+    if (id >= 400000000 && id < 402000000) return "赫里希安/万神殿";
+    if (id >= 540000000 && id < 552000000) return "新加坡/马来西亚";
+    if (id >= 600000000 && id < 620000000) return "新叶城/绯红";
+    if (id >= 680000000 && id < 681000000) return "婚礼村";
+    if (id >= 682000000 && id < 683000000) return "万圣节鬼屋";
+    if (id >= 701000000 && id < 703000000) return "上海/少林寺";
+    if (id >= 800000000 && id < 810000000) return "日本/昭和/未来东京";
+    const nd = navNodes.get(id);
+    return nd ? (nd.regCn || nd.sn || nd.mn) : "海外/次元区";
   }
 
   function _geoCurve(a, b, bend) {
@@ -5294,30 +5491,16 @@
     const sub = $("#geoTransitSub");
     if (!wrap) return;
 
-    // Derive traversed zone sequence & transitions from active route
+    // Derive full directed breadcrumb sequence (including non-SVG regions like 艾琳森林/圣地/赫里希安) & SVG zone state
     const hasRoute = Boolean(activeRes && activeRes.steps && activeRes.steps.length > 0);
     const zoneSeq = [];
     const zoneOrderMap = new Map();
-    const activePairLabels = new Map();
-    let startOverseas = "";
-    let endOverseas = "";
-    let startOverseasEdge = "";
-    let endOverseasEdge = "";
+    const activeDirectedPairs = new Set();
+    const breadcrumbNodes = [];
+    const breadcrumbEdges = [];
 
     if (hasRoute) {
       const firstId = activeRes.steps[0].from;
-      const lastId = activeRes.steps[activeRes.steps.length - 1].to;
-      const firstZ = getGeoZoneId(firstId);
-      const lastZ = getGeoZoneId(lastId);
-      if (!firstZ) {
-        const fn = navNodes.get(firstId);
-        startOverseas = fn ? (fn.regCn || fn.sn || fn.mn) : "海外/次元区";
-      }
-      if (!lastZ) {
-        const ln = navNodes.get(lastId);
-        endOverseas = ln ? (ln.regCn || ln.sn || ln.mn) : "海外/次元区";
-      }
-
       const pushZone = (zId) => {
         if (!zId) return;
         if (zoneSeq[zoneSeq.length - 1] !== zId) {
@@ -5325,66 +5508,60 @@
           if (!zoneOrderMap.has(zId)) zoneOrderMap.set(zId, zoneSeq.length);
         }
       };
+
+      const firstZ = getGeoZoneId(firstId);
+      const firstLbl = getGeoRegionLabel(firstId);
       pushZone(firstZ);
+      breadcrumbNodes.push({ zId: firstZ, label: firstLbl });
+
       for (const st of activeRes.steps) {
         const zu = getGeoZoneId(st.from);
         const zv = getGeoZoneId(st.to);
+        const lu = getGeoRegionLabel(st.from);
+        const lv = getGeoRegionLabel(st.to);
         const shortLbl = st.edge.label ? st.edge.label.split("→")[0].trim() : "通行";
         if (zu && zv && zu !== zv) {
-          activePairLabels.set(`${zu}|${zv}`, shortLbl);
-          activePairLabels.set(`${zv}|${zu}`, shortLbl);
-        } else if (!zu && zv && !startOverseasEdge) {
-          startOverseasEdge = shortLbl;
-        } else if (zu && !zv) {
-          endOverseasEdge = shortLbl;
+          activeDirectedPairs.add(`${zu}|${zv}`);
         }
         pushZone(zv);
+        if (lv !== breadcrumbNodes[breadcrumbNodes.length - 1].label) {
+          breadcrumbEdges.push(shortLbl || "通行");
+          breadcrumbNodes.push({ zId: zv, label: lv });
+        }
       }
     }
 
-    const startZone = (!startOverseas && zoneSeq.length) ? zoneSeq[0] : null;
-    const endZone = (!endOverseas && zoneSeq.length) ? zoneSeq[zoneSeq.length - 1] : null;
     const activeZoneSet = new Set(zoneSeq);
+    const hasSvgHighlight = hasRoute && activeZoneSet.size > 0;
+    const startZone = hasSvgHighlight && breadcrumbNodes[0] && breadcrumbNodes[0].zId ? breadcrumbNodes[0].zId : null;
+    const lastCrumb = breadcrumbNodes[breadcrumbNodes.length - 1];
+    const endZone = hasSvgHighlight && lastCrumb && lastCrumb.zId ? lastCrumb.zId : null;
 
     // Update top live cross-region breadcrumb strip
     if (strip) {
-      if (hasRoute && (zoneSeq.length >= 1 || startOverseas || endOverseas)) {
+      if (hasRoute && breadcrumbNodes.length >= 1) {
         const parts = [];
-        if (startOverseas) {
-          parts.push(`<span class="geo-strip-zone is-start">🟢 ${esc(startOverseas)}</span>`);
-          if (zoneSeq.length > 0) {
-            parts.push(`<span class="geo-strip-edge">── ${esc(startOverseasEdge || "✈️/🌀直达")} ──▶</span>`);
-          }
-        }
-        for (let i = 0; i < zoneSeq.length; i++) {
-          const z = GEO_ZONE_BY_ID.get(zoneSeq[i]);
-          if (!z) continue;
-          const isFirst = !startOverseas && i === 0;
-          const isLast = !endOverseas && i === zoneSeq.length - 1;
+        for (let i = 0; i < breadcrumbNodes.length; i++) {
+          const item = breadcrumbNodes[i];
+          const isFirst = i === 0;
+          const isLast = i === breadcrumbNodes.length - 1;
           const cls = isFirst ? "is-start" : isLast ? "is-end" : "";
           const prefix = isFirst ? "🟢 " : (isLast ? "🔴 " : "🔵 ");
-          parts.push(`<span class="geo-strip-zone ${cls}">${prefix}${esc(z.name)}</span>`);
-          if (i < zoneSeq.length - 1) {
-            const lbl = activePairLabels.get(`${zoneSeq[i]}|${zoneSeq[i + 1]}`) || "通行";
-            parts.push(`<span class="geo-strip-edge">── ${esc(lbl)} ──▶</span>`);
+          parts.push(`<span class="geo-strip-zone ${cls}">${prefix}${esc(item.label)}</span>`);
+          if (i < breadcrumbNodes.length - 1) {
+            parts.push(`<span class="geo-strip-edge">── ${esc(breadcrumbEdges[i] || "通行")} ──▶</span>`);
           }
         }
-        if (endOverseas) {
-          if (zoneSeq.length > 0) {
-            parts.push(`<span class="geo-strip-edge">── ${esc(endOverseasEdge || "✈️/🌀直达")} ──▶</span>`);
-            parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(endOverseas)}</span>`);
-          } else if (startOverseas && startOverseas !== endOverseas) {
-            parts.push(`<span class="geo-strip-edge">── 跨区通行 ──▶</span>`);
-            parts.push(`<span class="geo-strip-zone is-end">🔴 ${esc(endOverseas)}</span>`);
-          } else {
-            parts.push(`<span class="geo-strip-edge">· 海外/次元同区内通行，无需跨大洲坐船</span>`);
-          }
-        } else if (!startOverseas && zoneSeq.length === 1) {
-          parts.push(`<span class="geo-strip-edge">· 同大区内通行，无需跨区坐船</span>`);
+        if (breadcrumbNodes.length === 1) {
+          parts.push(`<span class="geo-strip-edge">· 同大区内通行，无需跨大区坐船</span>`);
         }
         strip.innerHTML = `<span style="color:#94a3b8;font-size:12px">本次经过大区：</span>${parts.join("")}`;
         strip.hidden = false;
-        if (sub) sub.textContent = "已根据当前规划路线自动高亮经过的大区与航线（未经过大区已淡化）；点击任意主城可重新规划";
+        if (sub) {
+          sub.textContent = hasSvgHighlight
+            ? "已根据当前规划路线自动高亮经过的大区与航线（未经过大区已淡化）；点击任意主城可重新规划"
+            : "当前路线位于海外/次元大区（见上方经过大区条）；下方为主大陆跨海航线总览，点击任意主城可重新规划";
+        }
       } else {
         strip.hidden = true;
         if (sub) sub.textContent = "按游戏内 W 键世界地图真实地理方位排布；规划路线后将自动高亮本次经过的大区与换乘航线";
@@ -5398,7 +5575,7 @@
       walk:  "#94a3b8",
     };
 
-    // Build SVG edges (dim non-active edges first, lit active edges on top!)
+    // Build SVG edges (dim non-active edges only when mainland SVG zones are highlighted!)
     const dimEdgesSvg = [];
     const litEdgesSvg = [];
 
@@ -5406,9 +5583,10 @@
       const a = GEO_ZONE_BY_ID.get(lk.u);
       const b = GEO_ZONE_BY_ID.get(lk.v);
       if (!a || !b) continue;
-      const pairKey = `${lk.u}|${lk.v}`;
-      const isLit = hasRoute && activePairLabels.has(pairKey);
-      const isDim = hasRoute && !isLit;
+      const fwdLit = activeDirectedPairs.has(`${lk.u}|${lk.v}`);
+      const revLit = !lk.oneWay && activeDirectedPairs.has(`${lk.v}|${lk.u}`);
+      const isLit = hasSvgHighlight && (fwdLit || revLit);
+      const isDim = hasSvgHighlight && !isLit;
       const { d, mx, my } = _geoCurve(a, b, lk.bend || 0);
       const baseCol = colorByType[lk.type] || "#94a3b8";
       const dash = lk.type === "short" ? `stroke-dasharray="7 4"` : "";
@@ -5442,10 +5620,10 @@
 
     // Build SVG Hub Nodes (true MapleStory geography + dynamic spotlight badges!)
     const nodesSvg = GEO_ZONES.map((z) => {
-      const isStart = hasRoute && startZone && z.id === startZone;
-      const isEnd = hasRoute && endZone && z.id === endZone;
-      const isVisited = hasRoute && activeZoneSet.has(z.id);
-      const isDim = hasRoute && !isVisited;
+      const isStart = hasSvgHighlight && startZone && z.id === startZone;
+      const isEnd = hasSvgHighlight && endZone && z.id === endZone;
+      const isVisited = hasSvgHighlight && activeZoneSet.has(z.id);
+      const isDim = hasSvgHighlight && !isVisited;
 
       const cls = [
         "geo-hub",
@@ -5510,6 +5688,7 @@
   function renderRouteResult({ preserveWmView = false } = {}) {
     const box = $("#routeResultBox");
     if (!box || !navGraphData) return;
+    lastRenderedRouteKey = `${state.routeFromId ?? ""}|${state.routeToId ?? ""}`;
 
     if (state.routeFromId == null || state.routeToId == null) {
       activeRouteStops = [];
@@ -6197,17 +6376,19 @@
     const rToIn = $("#routeToInput");
     if (rFromIn) {
       rFromIn.addEventListener("focus", () => {
+        closeRouteDropdowns();
         state.routePickTarget = "from";
         syncRouteInputsFromState();
-        renderRouteDropdown("from", rFromIn.value.includes("(") ? "" : rFromIn.value);
+        renderRouteDropdown("from", rFromIn.value === (rFromIn.dataset.committed || "") ? "" : rFromIn.value);
       });
       rFromIn.addEventListener("input", () => renderRouteDropdown("from", rFromIn.value));
     }
     if (rToIn) {
       rToIn.addEventListener("focus", () => {
+        closeRouteDropdowns();
         state.routePickTarget = "to";
         syncRouteInputsFromState();
-        renderRouteDropdown("to", rToIn.value.includes("(") ? "" : rToIn.value);
+        renderRouteDropdown("to", rToIn.value === (rToIn.dataset.committed || "") ? "" : rToIn.value);
       });
       rToIn.addEventListener("input", () => renderRouteDropdown("to", rToIn.value));
     }
@@ -6232,6 +6413,10 @@
       $$("#questScopeChips .chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       state.questScope = btn.dataset.qscope;
+      if (state.questScope === "event" && state.questArea) {
+        state.questArea = "";
+        $$("#questAreaChips .chip").forEach((c) => c.classList.toggle("active", c.dataset.qarea === ""));
+      }
       state.questLimit = 48;
       renderQuestsView();
     });
@@ -6384,7 +6569,7 @@
     // Register SW on HTTPS/public hosts for instant repeat loads; skip localhost dev preview
     const isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
     if (isLocal || location.protocol === "file:") return;
-    navigator.serviceWorker.register("./sw.js").then((reg) => {
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
       reg.update().catch(() => {});
     }).catch(() => {});
   }

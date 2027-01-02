@@ -1,8 +1,7 @@
 /* Lightweight Service Worker for instant repeat loads & local caching of atlases/chunks */
-const CACHE_NAME = "maple-atlas-20270102105531";
+const CACHE_NAME = "maple-atlas-20270102115538";
 const CORE_SHELL = [
   "./favicon.svg",
-  "./data/atlas/mob_00.webp",
 ];
 
 self.addEventListener("install", (event) => {
@@ -45,12 +44,14 @@ self.addEventListener("fetch", (event) => {
       caches.open(CACHE_NAME).then((cache) =>
         cache.match(req).then((cached) => {
           if (cached) return cached;
-          return fetch(req).then((netRes) => {
-            if (netRes && netRes.ok) {
-              cache.put(req, netRes.clone()).catch(() => {});
-            }
-            return netRes;
-          });
+          return fetch(req)
+            .then((netRes) => {
+              if (netRes && netRes.ok) {
+                cache.put(req, netRes.clone()).catch(() => {});
+              }
+              return netRes;
+            })
+            .catch(() => Response.error());
         })
       )
     );

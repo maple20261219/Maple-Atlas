@@ -39,7 +39,10 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
-  overflow-x: hidden;
+}
+
+body {
+  overflow-x: clip;
 }
 
 button, input, select {
@@ -1069,6 +1072,7 @@ button, input, select {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
+  scroll-margin-top: 128px;
 }
 
 .boss-group-head {
@@ -2164,6 +2168,7 @@ button, input, select {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  scroll-margin-top: 128px;
 }
 
 .route-inputs-grid {
@@ -2272,7 +2277,7 @@ button, input, select {
   left: 0;
   right: 0;
   top: calc(100% + 4px);
-  z-index: 45;
+  z-index: 32;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
@@ -3249,7 +3254,7 @@ button, input, select {
 .wm-img-status {
   position: absolute;
   left: 50%;
-  top: 14px;
+  bottom: 12px;
   transform: translateX(-50%);
   z-index: 5;
   padding: 5px 12px;
